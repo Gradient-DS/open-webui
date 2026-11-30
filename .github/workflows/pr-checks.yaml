@@ -89,7 +89,7 @@ jobs:
       hit: ${{ steps.check.outputs.hit }}
     steps:
       - id: check
-        uses: Gradient-DS/security-ci/actions/tested-tree/check@f5d4eb828c927d5a8abf57303499ef0cefa1bbcb # v17
+        uses: Gradient-DS/security-ci/actions/tested-tree/check@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
         with:
           workflow-key: backend-tests
 
@@ -286,6 +286,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: Gradient-DS/security-ci/actions/tested-tree/record@f5d4eb828c927d5a8abf57303499ef0cefa1bbcb # v17
+      - uses: Gradient-DS/security-ci/actions/tested-tree/record@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
         with:
           workflow-key: backend-tests
