@@ -68,9 +68,24 @@ def test_maps_platform_refusals(monkeypatch, status):
     assert response.headers['retry-after'] == '3'
 
 
+@pytest.mark.parametrize('sign_in', ['connected', 'required'])
+def test_a_personal_server_keeps_its_sign_in(monkeypatch, sign_in):
+    """A personal MCP server carries the person's sign-in; every other source has no `sign_in` key."""
+    personal = {**SOURCE, 'id': '00000000-0000-4000-8000-000000000002', 'kind': 'mcp', 'sign_in': sign_in}
+    payload = {'data': [SOURCE, personal]}
+    http, _ = client(monkeypatch, payload=payload)
+    response = http.get('/api/v1/tool-sources')
+    assert response.status_code == 200
+    assert response.json() == payload
+    assert 'sign_in' not in response.json()['data'][0]
+
+
 @pytest.mark.parametrize(
     'payload',
     [
+        {'data': [{**SOURCE, 'sign_in': 'required'}]},
+        {'data': [{**SOURCE, 'kind': 'mcp', 'sign_in': 'maybe'}]},
+        {'data': [{**SOURCE, 'kind': 'mcp', 'sign_in': True}]},
         {'data': {}},
         {'data': [{'id': 'bad'}]},
         {'data': [{**SOURCE, 'countries': 'NL'}]},

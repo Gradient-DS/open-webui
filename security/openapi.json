@@ -2568,10 +2568,23 @@
               "onedrive",
               "outlook_mail",
               "google_drive",
-              "confluence"
+              "confluence",
+              "mcp"
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "server_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Id"
           }
         },
         "required": [
@@ -5037,6 +5050,63 @@
           "address"
         ],
         "title": "MailboxForm",
+        "type": "object"
+      },
+      "McpServer": {
+        "additionalProperties": false,
+        "properties": {
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sign_in": {
+            "enum": [
+              "connected",
+              "required"
+            ],
+            "title": "Sign In",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sign_in",
+          "connection_id"
+        ],
+        "title": "McpServer",
+        "type": "object"
+      },
+      "McpServers": {
+        "additionalProperties": false,
+        "properties": {
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/McpServer"
+            },
+            "title": "Servers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "servers"
+        ],
+        "title": "McpServers",
         "type": "object"
       },
       "MeetingInput": {
@@ -15346,6 +15416,32 @@
           }
         ],
         "summary": "Grant Live",
+        "tags": [
+          "cloud-sync"
+        ]
+      }
+    },
+    "/api/v1/cloud-sync/mcp-servers": {
+      "get": {
+        "operationId": "list_mcp_servers_api_v1_cloud_sync_mcp_servers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Mcp Servers",
         "tags": [
           "cloud-sync"
         ]

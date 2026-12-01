@@ -395,3 +395,13 @@ def test_tool_source_discovery_uses_the_platform_mode_boundary(monkeypatch, mode
     assert route in seeds.SOEV_BACKED
     assert seeds.route_waived(route) is (mode == 'waive')
     assert (route in seeds.ordinary_targets()) is (mode == 'drive')
+
+
+# [Gradient] Personal MCP servers are listed through soev-api only: private mode drives the list.
+@pytest.mark.parametrize('mode', ['waive', 'drive'])
+def test_personal_server_list_uses_the_platform_mode_boundary(monkeypatch, mode):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', mode)
+    route = 'GET /api/v1/cloud-sync/mcp-servers'
+    assert route in seeds.SOEV_BACKED
+    assert seeds.route_waived(route) is (mode == 'waive')
+    assert (route in seeds.ordinary_targets()) is (mode == 'drive')

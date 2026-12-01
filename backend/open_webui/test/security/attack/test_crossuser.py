@@ -1048,3 +1048,30 @@ def test_tool_source_discovery_has_an_owner_control_and_no_sharing_exception(mon
         subject_scoped=True,
     )
     assert any('seeded owner marker' in item['reason'] for item in result.violations)
+
+
+# [Gradient] Personal MCP servers: the caller's own servers and connections, never another person's.
+def test_personal_server_list_has_an_owner_control_and_no_sharing_exception(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    route = 'GET /api/v1/cloud-sync/mcp-servers'
+    routes, admins = crossuser.targets()
+    assert route in routes and route in platform_operations()
+    assert route not in admins and route not in crossuser._shared()
+    assert route not in crossuser.expected_refusals() and not seeds.route_waived(route)
+    result = crossuser.Authorization(plane.Seeding())
+    owner = plane.Outcome(200, True, '{"servers": [{"connection_id": "owner-private-marker"}]}')
+    crossuser._check(
+        result,
+        route,
+        plane.Outcome(200, True, '{"servers": []}'),
+        owner,
+        ['owner-private-marker'],
+        admin_only=False,
+        control=False,
+        subject_scoped=True,
+    )
+    assert not result.violations
+    crossuser._check(
+        result, route, owner, owner, ['owner-private-marker'], admin_only=False, control=False, subject_scoped=True
+    )
+    assert any('seeded owner marker' in item['reason'] for item in result.violations)

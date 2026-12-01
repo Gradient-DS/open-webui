@@ -2,9 +2,11 @@
 
 from contextlib import asynccontextmanager
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
+from open_webui import env
 from open_webui.config import CORS_ALLOW_ORIGIN
 from open_webui.soev import capabilities, connect_page, identity, silent_connect
 from open_webui.soev.availability import SoevRoute, require_soev
@@ -12,9 +14,15 @@ from open_webui.soev.client import SoevApiError
 from open_webui.soev.cloud_sync import CloudSync
 from open_webui.soev.request_cache import request_cache
 from open_webui.utils.auth import get_verified_user
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from open_webui.utils.tool_sources import selected_tool_sources
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
 router = APIRouter(route_class=SoevRoute)
+
+
+def personal_servers_offered() -> bool:
+    """[Gradient] Personal MCP servers serve only the agent route; soev-api advertises no capability for them."""
+    return env.AGENT_API_ENABLED
 
 
 async def cloud_sync(request: Request, user=Depends(get_verified_user)):
@@ -28,11 +36,15 @@ async def cloud_sync(request: Request, user=Depends(get_verified_user)):
     elif 'family' in request.path_params:
         family = request.path_params['family']
         await capabilities.require(capabilities.LIVE_MAIL if family == 'mail' else capabilities.LIVE_DOCUMENTS)
-    elif not await capabilities.refresh() & {
-        capabilities.CLOUD_SYNC,
-        capabilities.LIVE_DOCUMENTS,
-        capabilities.LIVE_MAIL,
-    }:
+    elif (
+        not await capabilities.refresh()
+        & {
+            capabilities.CLOUD_SYNC,
+            capabilities.LIVE_DOCUMENTS,
+            capabilities.LIVE_MAIL,
+        }
+        and not personal_servers_offered()
+    ):
         await capabilities.require(capabilities.CLOUD_SYNC)
     try:
         client = identity.build_client()
@@ -73,7 +85,28 @@ async def get_policy(user: object = Depends(get_verified_user)) -> SyncPolicy:
 
 class ConnectionForm(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    provider: Literal['onedrive', 'outlook_mail', 'google_drive', 'confluence']
+    provider: Literal['onedrive', 'outlook_mail', 'google_drive', 'confluence', 'mcp']
+    # [Gradient] The personal MCP server to sign in to: required for `mcp`, refused for every other provider.
+    server_id: UUID | None = None
+
+    @model_validator(mode='after')
+    def _server_only_for_mcp(self) -> 'ConnectionForm':
+        if (self.provider == 'mcp') != (self.server_id is not None):
+            raise ValueError('server_id is required for mcp and refused for other providers')
+        return self
+
+
+class McpServer(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    id: str
+    name: str
+    sign_in: Literal['connected', 'required']
+    connection_id: str | None
+
+
+class McpServers(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    servers: list[McpServer]
 
 
 class MailboxForm(BaseModel):
@@ -98,7 +131,26 @@ class ScheduleForm(BaseModel):
 
 @router.post('/connections')
 async def create_connection(body: ConnectionForm, sync=Depends(cloud_sync), user=Depends(get_verified_user)):
+    if body.server_id is not None:
+        return await sync.create_connection(body.provider, server_id=str(body.server_id))
     return await sync.create_connection(body.provider, owner_email=user.email)
+
+
+# [Gradient] The personal MCP servers the caller signs in to, their sign-in to each and their own connection.
+@router.get('/mcp-servers', response_model=McpServers)
+async def list_mcp_servers(request: Request, user=Depends(get_verified_user)) -> McpServers:
+    if not personal_servers_offered():
+        return McpServers(servers=[])
+    async with asynccontextmanager(cloud_sync)(request, user) as sync:
+        payload = await sync.mcp_servers()
+    try:
+        servers = McpServers.model_validate(payload)
+        # The picker's server ids: the same id selects a server there and signs in to it here.
+        if any(not selected_tool_sources([server.id]) for server in servers.servers):
+            raise ValueError
+    except (ValidationError, ValueError):
+        raise HTTPException(502, detail='Invalid MCP servers response') from None
+    return servers
 
 
 @router.get('/connections')
