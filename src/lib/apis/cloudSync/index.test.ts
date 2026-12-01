@@ -31,6 +31,32 @@ describe('cloud-sync thin router', () => {
 		);
 	});
 
+	it('names the personal MCP server a connection signs in to', async () => {
+		const result = { connection_id: 'c', authorize_url: 'https://idp.invalid/authorize' };
+		const fetch = respond(result);
+		const server = '00000000-0000-4000-8000-0000000000aa';
+		expect(await cloudSync.createConnection(token, 'mcp', server)).toEqual(result);
+		expect(fetch).toHaveBeenCalledWith(
+			'/api/v1/cloud-sync/connections',
+			expect.objectContaining({
+				method: 'POST',
+				body: JSON.stringify({ provider: 'mcp', server_id: server })
+			})
+		);
+	});
+
+	it('lists the personal MCP servers with the session', async () => {
+		const servers = [
+			{ id: 'a', name: 'Fictional Ledger', sign_in: 'required', connection_id: null }
+		];
+		const fetch = respond({ servers });
+		expect(await cloudSync.listMcpServers(token)).toEqual(servers);
+		expect(fetch).toHaveBeenCalledWith(
+			'/api/v1/cloud-sync/mcp-servers',
+			expect.objectContaining({ method: 'GET', headers: { Authorization: `Bearer ${token}` } })
+		);
+	});
+
 	it.each([undefined, 60])(
 		'registers scope with optional cadence %s and no provider token',
 		async (cadence) => {

@@ -309,6 +309,67 @@ async function waitForConnection(token: string, id: string): Promise<void> {
 	throw new Error('Provider connection failed');
 }
 
+/** [Gradient] Open the sign-in popup for a personal MCP server, in the click handler (keeping the gesture). */
+export function openMcpSignIn(name: string): Window | null {
+	return openConnectPopup('soev-mcp-sign-in', name);
+}
+
+/**
+ * [Gradient] Sign in to a personal MCP server in `popup`, which this closes. With the person's own
+ * connection (Reconnect) it authorizes that one; without, soev-api creates it or returns the one
+ * the person holds. Resolves with the connection once it is enabled.
+ */
+export async function signInToMcpServer(
+	token: string,
+	server: { id: string; connection_id?: string | null },
+	popup: Window
+): Promise<string> {
+	try {
+		const authorization = server.connection_id
+			? {
+					...(await authorizeConnection(token, server.connection_id)),
+					connection_id: server.connection_id
+				}
+			: await createConnection(token, 'mcp', server.id);
+		const id = authorization.connection_id;
+		if (
+			authorization.authorize_url &&
+			(await waitForConsent(token, id, popup, authorization.authorize_url)) !== 'pending'
+		)
+			throw new Error('Provider connection failed');
+		await waitForConnection(token, id);
+		return id;
+	} finally {
+		popup.close();
+	}
+}
+
+// soev-connect's reasons for a sign-in it could not begin that trying again later may fix.
+const MCP_SERVER_OUTAGES = new Set([
+	'server_unavailable',
+	'metadata_not_found',
+	'metadata_invalid',
+	'registration_invalid',
+	'registration_unavailable'
+]);
+
+/** [Gradient] The i18n key (with `{{name}}`) for a failed sign-in to a personal MCP server. */
+export function mcpSignInError(error: unknown): string {
+	if (error instanceof CloudSyncError) {
+		const reason = error.constraint?.startsWith('mcp_sign_in:')
+			? error.constraint.slice('mcp_sign_in:'.length)
+			: null;
+		if (reason !== null)
+			return MCP_SERVER_OUTAGES.has(reason)
+				? '{{name}} cannot be reached right now. Try again later.'
+				: 'Signing in to {{name}} is not set up correctly. Ask your administrator.';
+		if (error.status === 404) return '{{name}} is no longer available.';
+	}
+	if (error instanceof Error && error.message === 'Provider connection cancelled')
+		return 'Signing in to {{name}} was cancelled.';
+	return 'Could not sign in to {{name}}.';
+}
+
 export function openMailConsent(): Window | null {
 	return openConnectPopup('soev-live-mail', PROVIDER_NAMES.outlook_mail);
 }

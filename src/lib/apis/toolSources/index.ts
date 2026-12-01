@@ -7,6 +7,8 @@ export type ToolSource = {
 	name: string;
 	group_name: string;
 	countries: string[];
+	/** A personal MCP server, which each person signs in to; absent for every other source. */
+	sign_in?: 'connected' | 'required';
 };
 
 export async function getToolSources(token: string, agent?: string): Promise<ToolSource[]> {
