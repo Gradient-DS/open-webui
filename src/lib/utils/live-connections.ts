@@ -316,21 +316,27 @@ export function openMcpSignIn(name: string): Window | null {
 
 /**
  * [Gradient] Sign in to a personal MCP server in `popup`, which this closes. With the person's own
- * connection (Reconnect) it authorizes that one; without, soev-api creates it or returns the one
- * the person holds. Resolves with the connection once it is enabled.
+ * connection (Reconnect) it authorizes that one; without, or when that one can no longer sign in
+ * (expired), soev-api creates one or returns the one the person can sign in on. Resolves with the
+ * connection once it is enabled.
  */
 export async function signInToMcpServer(
 	token: string,
 	server: { id: string; connection_id?: string | null },
 	popup: Window
 ): Promise<string> {
+	const reconnect = async (id: string) => {
+		try {
+			return { ...(await authorizeConnection(token, id)), connection_id: id };
+		} catch (error) {
+			if (error instanceof CloudSyncError && error.constraint === 'lifecycle') return null;
+			throw error;
+		}
+	};
 	try {
-		const authorization = server.connection_id
-			? {
-					...(await authorizeConnection(token, server.connection_id)),
-					connection_id: server.connection_id
-				}
-			: await createConnection(token, 'mcp', server.id);
+		const authorization =
+			(server.connection_id ? await reconnect(server.connection_id) : null) ??
+			(await createConnection(token, 'mcp', server.id));
 		const id = authorization.connection_id;
 		if (
 			authorization.authorize_url &&

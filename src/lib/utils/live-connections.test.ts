@@ -492,6 +492,45 @@ it("reconnects on the person's own connection instead of creating one", async ()
 	});
 	expect(await pending).toBe('conn-own');
 });
+it("signs in on a new connection when the person's own can no longer sign in", async () => {
+	vi.mocked(api.authorizeConnection).mockRejectedValue(
+		new api.CloudSyncError(422, 'invalid_field', 'Connection cannot start consent', 'lifecycle')
+	);
+	vi.mocked(api.createConnection).mockResolvedValue({
+		connection_id: 'conn-new',
+		authorize_url: 'https://idp.invalid/new'
+	});
+	vi.mocked(api.getConnection).mockResolvedValue({
+		id: 'conn-new',
+		source_kind: 'mcp',
+		lifecycle: 'enabled'
+	});
+	const pending = signInToMcpServer(
+		'session',
+		{ id: SERVER, connection_id: 'conn-expired' },
+		popup as never
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(api.authorizeConnection).toHaveBeenCalledWith('session', 'conn-expired');
+	expect(api.createConnection).toHaveBeenCalledWith('session', 'mcp', SERVER);
+	expect(popup.location.href).toBe('https://idp.invalid/new');
+	receive({
+		origin: 'https://app.invalid',
+		source: popup,
+		data: { type: 'soev_connect', connection: 'conn-new', result: 'pending' }
+	});
+	expect(await pending).toBe('conn-new');
+});
+it('keeps any other refused reconnect as its refusal', async () => {
+	vi.mocked(api.authorizeConnection).mockRejectedValue(
+		new api.CloudSyncError(503, 'service_unavailable', 'HTTP 503', 'mcp_sign_in:server_unavailable')
+	);
+	await expect(
+		signInToMcpServer('session', { id: SERVER, connection_id: 'conn-own' }, popup as never)
+	).rejects.toMatchObject({ constraint: 'mcp_sign_in:server_unavailable' });
+	expect(api.createConnection).not.toHaveBeenCalled();
+	expect(popup.close).toHaveBeenCalled();
+});
 it.each(['error', 'invalid'])('fails a sign-in the done page reports as %s', async (result) => {
 	vi.mocked(api.createConnection).mockResolvedValue({
 		connection_id: 'conn-mcp',
