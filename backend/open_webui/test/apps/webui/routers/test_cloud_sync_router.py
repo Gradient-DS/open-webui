@@ -928,3 +928,262 @@ def test_silent_interaction_keeps_the_popup_for_interactive_consent(api):
     assert '"result": "interaction_required"' in page.text
     assert 'setTimeout(' not in page.text
     assert '<h1>One more step…</h1>' in page.text
+
+
+# [Gradient] Personal MCP servers: each person signs in with their own account (decision 55).
+SERVER = '00000000-0000-4000-8000-0000000000aa'
+
+
+@pytest.fixture
+def agent_route(monkeypatch):
+    monkeypatch.setattr(cloud_sync.env, 'AGENT_API_ENABLED', True)
+
+
+def problem(status, code, constraint=None):
+    body = {'code': code, 'detail': 'Refused', **({'constraint': constraint} if constraint else {})}
+    return httpx.Response(status, json=body, headers={'Content-Type': 'application/problem+json'})
+
+
+def test_connecting_a_personal_server_names_it_and_starts_its_sign_in(api):
+    """Connect creates (or finds) the person's connection to that server, then authorizes it without a body."""
+    api.responses.extend(
+        [
+            response({'id': 'conn-mcp', 'source_kind': 'mcp', 'lifecycle': 'pending'}, 201),
+            response({'authorize_url': 'https://idp.invalid/authorize', 'expires_at': '2026-12-01T12:00:00Z'}),
+        ]
+    )
+    result = api.browser.post('/api/v1/cloud-sync/connections', json={'provider': 'mcp', 'server_id': SERVER})
+    assert result.status_code == 200
+    assert result.json() == {'connection_id': 'conn-mcp', 'authorize_url': 'https://idp.invalid/authorize'}
+    assert [(request.method, request.url.path) for request in api.requests] == [
+        ('POST', '/v1/connections'),
+        ('POST', '/v1/connections/conn-mcp/authorize'),
+    ]
+    assert json.loads(api.requests[0].content) == {
+        'source_kind': 'mcp',
+        'credential_kind': 'user_oauth',
+        'server_id': SERVER,
+    }
+    assert not api.requests[1].content
+    assert api.refs == ['owui:user:alice', 'owui:user:alice']
+    assert_login_headers(api.requests)
+
+
+@pytest.mark.parametrize(
+    'connection,authorizes',
+    [
+        ({'lifecycle': 'enabled'}, False),
+        ({'lifecycle': 'suspended:reauth'}, True),
+        ({'lifecycle': 'enabled', 'last_error': 'reauth_required'}, True),
+    ],
+)
+def test_connecting_a_personal_server_again_reuses_the_persons_connection(api, connection, authorizes):
+    """soev-api answers 200 with the person's own connection; only one that needs it gets a sign-in."""
+    api.responses.append(response({'id': 'conn-own', 'source_kind': 'mcp', **connection}))
+    if authorizes:
+        api.responses.append(response({'authorize_url': 'https://idp.invalid/again'}))
+    result = api.browser.post('/api/v1/cloud-sync/connections', json={'provider': 'mcp', 'server_id': SERVER})
+    assert result.status_code == 200
+    assert result.json() == {
+        'connection_id': 'conn-own',
+        'authorize_url': 'https://idp.invalid/again' if authorizes else None,
+    }
+    assert len(api.requests) == (2 if authorizes else 1)
+
+
+@pytest.mark.parametrize(
+    'body',
+    [
+        {'provider': 'mcp'},
+        {'provider': 'mcp', 'server_id': None},
+        {'provider': 'mcp', 'server_id': 'not-a-server'},
+        {'provider': 'mcp', 'server_id': ''},
+        {'provider': 'onedrive', 'server_id': SERVER},
+        {'provider': 'mcp', 'server_id': SERVER, 'owner_email': 'alice@example.com'},
+    ],
+)
+def test_a_server_is_named_exactly_for_mcp(api, body):
+    """`mcp` needs its server's id and every other provider refuses one, before soev-api is called."""
+    result = api.browser.post('/api/v1/cloud-sync/connections', json=body)
+    assert result.status_code == 422
+    assert not api.requests
+
+
+@pytest.mark.parametrize(
+    'status,code,constraint',
+    [(404, 'not_found', None), (422, 'invalid_field', 'server_id:required'), (403, 'policy_forbids', None)],
+)
+def test_a_refused_personal_connection_keeps_its_code(api, status, code, constraint):
+    """A server that is not the tenant's personal server (404) and soev-api's other refusals pass through."""
+    api.responses.append(problem(status, code, constraint))
+    result = api.browser.post('/api/v1/cloud-sync/connections', json={'provider': 'mcp', 'server_id': SERVER})
+    assert result.status_code == status
+    assert result.json()['detail'] == {
+        'code': code,
+        'detail': 'Refused',
+        **({'constraint': constraint} if constraint else {}),
+    }
+    assert len(api.requests) == 1
+
+
+@pytest.mark.parametrize(
+    'reason', ['issuer_mismatch', 'registration_missing', 'metadata_not_found', 'server_unavailable']
+)
+def test_a_refused_sign_in_keeps_its_reason_for_the_browser(api, reason):
+    """soev-connect's reason reaches the browser as the constraint; soev-api's 5xx detail does not."""
+    api.responses.extend(
+        [
+            response({'id': 'conn-mcp', 'source_kind': 'mcp', 'lifecycle': 'suspended:reauth'}),
+            problem(503, 'service_unavailable', f'mcp_sign_in:{reason}'),
+        ]
+    )
+    result = api.browser.post('/api/v1/cloud-sync/connections/conn-mcp/authorize')
+    assert result.status_code == 503
+    assert result.json()['detail'] == {
+        'code': 'service_unavailable',
+        'detail': 'soev-api returned HTTP 503',
+        'constraint': f'mcp_sign_in:{reason}',
+    }
+    assert not api.requests[1].content
+
+
+def test_reconnecting_a_revoked_personal_connection_is_refused(api):
+    api.responses.extend(
+        [
+            response({'id': 'conn-mcp', 'source_kind': 'mcp', 'lifecycle': 'revoked'}),
+            problem(422, 'invalid_field', 'lifecycle'),
+        ]
+    )
+    result = api.browser.post('/api/v1/cloud-sync/connections/conn-mcp/authorize')
+    assert result.status_code == 422
+    assert result.json()['detail']['constraint'] == 'lifecycle'
+
+
+def test_disconnecting_a_personal_server_revokes_the_persons_connection(api, monkeypatch):
+    """Disconnect deletes the person's own connection with an idempotency key, as for every provider."""
+    decline = AsyncMock()
+    monkeypatch.setattr(cloud_sync.silent_connect, 'decline', decline)
+    api.responses.extend([response({'id': 'conn-mcp', 'source_kind': 'mcp'}), httpx.Response(204)])
+    result = api.browser.delete('/api/v1/cloud-sync/connections/conn-mcp')
+    assert result.status_code == 204
+    assert [(request.method, request.url.path) for request in api.requests] == [
+        ('GET', '/v1/connections/conn-mcp'),
+        ('DELETE', '/v1/connections/conn-mcp'),
+    ]
+    assert api.requests[1].headers['Idempotency-Key']
+    decline.assert_awaited_once_with('alice', 'mcp')
+    assert_login_headers(api.requests)
+
+
+PERSONAL = {
+    'servers': [
+        {'id': SERVER, 'name': 'Fictional Ledger', 'sign_in': 'required', 'connection_id': 'conn-mcp'},
+        {
+            'id': '00000000-0000-4000-8000-0000000000bb',
+            'name': 'Fictional Atlas',
+            'sign_in': 'connected',
+            'connection_id': 'conn-two',
+        },
+        {
+            'id': '00000000-0000-4000-8000-0000000000cc',
+            'name': 'Fictional Notes',
+            'sign_in': 'required',
+            'connection_id': None,
+        },
+    ]
+}
+
+
+def test_personal_servers_are_listed_as_the_person(api, agent_route):
+    api.responses.append(response(PERSONAL))
+    result = api.browser.get('/api/v1/cloud-sync/mcp-servers')
+    assert result.status_code == 200
+    assert result.json() == PERSONAL
+    assert [(request.method, request.url.path) for request in api.requests] == [('GET', '/v1/mcp-servers')]
+    assert api.refs == ['owui:user:alice']
+    assert_login_headers(api.requests)
+
+
+def test_without_the_agent_route_no_personal_server_is_listed(api):
+    """Personal servers serve only the agent route: without it the list is empty and soev-api is not asked."""
+    result = api.browser.get('/api/v1/cloud-sync/mcp-servers')
+    assert result.status_code == 200
+    assert result.json() == {'servers': []}
+    assert not api.requests
+
+
+@pytest.mark.parametrize(
+    'payload',
+    [
+        {},
+        {'servers': {}},
+        {'servers': [{**PERSONAL['servers'][0], 'id': 'not-a-server'}]},
+        {'servers': [{**PERSONAL['servers'][0], 'sign_in': 'maybe'}]},
+        {'servers': [{**PERSONAL['servers'][0], 'connection_id': 7}]},
+        {'servers': [{**PERSONAL['servers'][0], 'token': 'never expose'}]},
+        {'servers': [], 'next_cursor': 'never expose'},
+    ],
+)
+def test_an_invalid_personal_server_list_is_refused_without_its_contents(api, agent_route, payload):
+    api.responses.append(response(payload))
+    result = api.browser.get('/api/v1/cloud-sync/mcp-servers')
+    assert result.status_code == 502
+    assert 'never expose' not in result.text and 'not-a-server' not in result.text
+
+
+@pytest.mark.parametrize('status,code', [(403, 'policy_forbids'), (404, 'not_found'), (503, 'service_unavailable')])
+def test_a_refused_personal_server_list_keeps_its_code(api, agent_route, status, code):
+    api.responses.append(problem(status, code))
+    result = api.browser.get('/api/v1/cloud-sync/mcp-servers')
+    assert result.status_code == status
+    assert result.json()['detail']['code'] == code
+
+
+def test_personal_servers_require_a_verified_user(api, agent_route):
+    def reject():
+        raise HTTPException(401)
+
+    api.app.dependency_overrides[cloud_sync.get_verified_user] = reject
+    assert api.browser.get('/api/v1/cloud-sync/mcp-servers').status_code == 401
+    assert not api.requests
+
+
+def test_personal_servers_need_soev_api_with_the_agent_route(api, agent_route, monkeypatch):
+    monkeypatch.setattr('open_webui.config.SOEV_API_URL', '')
+    with pytest.raises(cloud_sync.SoevApiError) as refused:
+        api.browser.get('/api/v1/cloud-sync/mcp-servers')
+    assert refused.value.code == 'soev_not_configured'
+    assert not api.requests
+
+
+@pytest.mark.parametrize(
+    'method,path,kwargs',
+    [
+        ('GET', '/connections', {}),
+        ('GET', '/connections/conn-mcp', {}),
+        ('POST', '/connections', {'json': {'provider': 'mcp', 'server_id': SERVER}}),
+        ('POST', '/connections/conn-mcp/authorize', {}),
+        ('DELETE', '/connections/conn-mcp', {}),
+        ('GET', '/mcp-servers', {}),
+    ],
+)
+def test_the_agent_route_keeps_connection_routes_without_a_connection_capability(
+    api, platform_capabilities, agent_route, method, path, kwargs
+):
+    """A tenant with personal servers and no cloud sync or live family still signs in, reconnects and disconnects."""
+    platform_capabilities.clear()
+    api.responses.append(problem(404, 'not_found'))
+    result = api.browser.request(method, '/api/v1/cloud-sync' + path, **kwargs)
+    assert result.status_code == 404
+    assert len(api.requests) == 1
+
+
+@pytest.mark.parametrize(
+    'path', ['connections/c/usage', 'connections/c/live/live_documents', 'connections/c/mailboxes']
+)
+def test_the_agent_route_opens_no_family_route(api, platform_capabilities, agent_route, path):
+    platform_capabilities.clear()
+    result = api.browser.get(f'/api/v1/cloud-sync/{path}')
+    assert result.status_code == 503
+    assert result.json()['detail']['code'] == 'feature_unavailable'
+    assert not api.requests

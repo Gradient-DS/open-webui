@@ -252,13 +252,14 @@
 	let externalConnectionsLoaded = false;
 	let externalConnectionsRequest = 0;
 	let connectionsMounted = false;
-	async function refreshExternalConnections() {
+	async function refreshExternalConnections(): Promise<ToolSource[]> {
 		const request = ++externalConnectionsRequest;
 		externalConnectionsLoaded = false;
 		const sources = agentRouted ? await getToolSources(localStorage.token).catch(() => []) : [];
-		if (request !== externalConnectionsRequest) return;
+		if (request !== externalConnectionsRequest) return sources;
 		externalConnections = sources;
 		externalConnectionsLoaded = true;
+		return sources;
 	}
 	onMount(() => {
 		connectionsMounted = true;

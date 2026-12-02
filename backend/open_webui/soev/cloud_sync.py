@@ -76,18 +76,30 @@ class CloudSync:
             body = {**(body or {}), 'silent': True}
         return await self._send('POST', f'/v1/connections/{quote(connection_id, safe="")}/authorize', body)
 
-    async def open_connection(self, provider: str) -> dict:
-        """The user's connection for this provider: soev-api creates one only when none is held."""
-        return await self._send('POST', '/v1/connections', {'source_kind': provider, 'credential_kind': 'user_oauth'})
+    async def open_connection(self, provider: str, server_id: str | None = None) -> dict:
+        """The user's connection for this provider: soev-api creates one only when none is held.
 
-    async def create_connection(self, provider: str, owner_email: str | None = None) -> dict:
+        A personal MCP server (`mcp`) names its server: the user holds one connection per server.
+        """
+        body = {'source_kind': provider, 'credential_kind': 'user_oauth'}
+        if server_id is not None:
+            body['server_id'] = server_id
+        return await self._send('POST', '/v1/connections', body)
+
+    async def mcp_servers(self) -> dict:
+        """[Gradient] The MCP servers the user signs in to with their own account, and their sign-in to each."""
+        return await self._get('/v1/mcp-servers')
+
+    async def create_connection(
+        self, provider: str, owner_email: str | None = None, *, server_id: str | None = None
+    ) -> dict:
         """Start consent for a new connection, or reuse the one the user already holds.
 
-        soev-api keeps one connection per owner and provider and answers a create with the
-        existing row. A healthy enabled one needs no consent (no authorize URL): the caller
-        enables its live family on it. Any other row gets consent as usual.
+        soev-api keeps one connection per owner and provider (per server for `mcp`) and answers a
+        create with the existing row. A healthy enabled one needs no consent (no authorize URL):
+        the caller enables its live family on it. Any other row gets consent as usual.
         """
-        connection = await self.open_connection(provider)
+        connection = await self.open_connection(provider, server_id)
         if connection.get('lifecycle') == 'enabled' and not connection.get('last_error'):
             return {'connection_id': connection['id'], 'authorize_url': None}
         authorization = await self.authorize(connection['id'], owner_email if provider == 'google_drive' else None)

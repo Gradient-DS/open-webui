@@ -1,14 +1,14 @@
 """[Gradient] Discover consented external connections with the caller's platform authority."""
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from open_webui.models.config import Config
 from open_webui.routers.meetings import Soev, _http_error
 from open_webui.soev.client import SoevApiError
 from open_webui.utils.tool_sources import selected_tool_sources
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 router = APIRouter()
 
@@ -21,6 +21,14 @@ class ToolSource(BaseModel):
     name: str
     group_name: str
     countries: list[str]
+    # A personal MCP server, which each person signs in to with their own account; absent for every other source.
+    sign_in: Literal['connected', 'required'] | None = None
+
+    @model_validator(mode='after')
+    def _sign_in_only_for_mcp(self) -> 'ToolSource':
+        if self.sign_in is not None and self.kind != 'mcp':
+            raise ValueError('Only an MCP server is signed in to')
+        return self
 
 
 class ToolSources(BaseModel):

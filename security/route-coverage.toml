@@ -261,6 +261,11 @@ backed_by = "soev-solutions"
 reason = "Backed by soev-solutions; security tested there. routers/cloud_sync.py proxies cloud connections, live grants and schedules to soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live."
 
 [[waived]]
+id = "GET /api/v1/cloud-sync/mcp-servers"
+backed_by = "soev-solutions"
+reason = "Backed by soev-solutions; security tested there. routers/cloud_sync.py lists the caller's own personal MCP servers through soev-api's GET /v1/mcp-servers as the verified caller, and answers an empty list without the agent route. The sealed stack has no soev-solutions service; anonymous refusal is checked live. Private drive mode exercises the caller-scoped list, including a valid empty list."
+
+[[waived]]
 id = "POST /api/v1/cloud-sync/connections"
 backed_by = "soev-solutions"
 reason = "Backed by soev-solutions; security tested there. routers/cloud_sync.py proxies cloud connections, live grants and schedules to soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live."

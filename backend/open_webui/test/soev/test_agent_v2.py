@@ -2190,6 +2190,7 @@ REASONS = {
     'model_required': ({'en-US': 'no model', 'nl-NL': 'geen model'}, False),
     'tool_unsupported': ({'en-US': 'cannot use a tool', 'nl-NL': 'hulpmiddel'}, True),
     'credential_not_live': ({'en-US': 'expired', 'nl-NL': 'verlopen'}, False),
+    'tool_sources': ({'en-US': 'external connections', 'nl-NL': 'externe koppelingen'}, True),
 }
 
 
@@ -2213,6 +2214,47 @@ async def test_an_agent_refusal_shows_its_reason_localised_and_logs_only_the_cod
     assert (detail in error['message']) == shows_detail
     assert f'code=invalid_field constraint=chat:{reason}' in caplog.text
     assert 'geheim.pdf' not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'detail,english,dutch',
+    [
+        (
+            'Sign in to Fictional Ledger to use its tools.',
+            'Sign in to Fictional Ledger to use its tools. Connect under External connections in the + menu',
+            'Log in bij Fictional Ledger om de hulpmiddelen ervan te gebruiken. Verbind onder Externe koppelingen',
+        ),
+        (
+            'Sign in to Atlas, Bread and Butter and Ledger to use their tools.',
+            'Sign in to Atlas, Bread and Butter and Ledger to use their tools. Connect under External connections',
+            'Log in bij Atlas, Bread and Butter en Ledger om de hulpmiddelen ervan te gebruiken.',
+        ),
+    ],
+)
+async def test_a_message_naming_a_server_to_sign_in_to_says_which_and_where(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, detail, english, dutch
+) -> None:
+    """Decision 55: the refusal names the personal servers and points at the picker; the log keeps no names."""
+    refuse_turns(chat, monkeypatch, {'code': 'invalid_field', 'constraint': 'chat:tool_sources', 'detail': detail})
+    for language, expected in (('en-US', english), ('nl-NL', dutch)):
+        with caplog.at_level('WARNING', logger=agent_v2.log.name):
+            chunks = await chat.turn('question', 'a1', user_language=language)
+        message = chunks[-1]['error']['message']
+        assert message.startswith(expected)
+        assert message.endswith(
+            'then send your message again.' if language == 'en-US' else 'verstuur je bericht daarna opnieuw.'
+        )
+    assert 'code=invalid_field constraint=chat:tool_sources' in caplog.text
+    assert 'Ledger' not in caplog.text
+
+
+@pytest.mark.parametrize('language', ['en-US', 'nl-NL'])
+def test_a_tool_source_refusal_without_detail_keeps_its_own_reason(language: str) -> None:
+    """soev-api's other tool-source refusals carry no detail: the reason is shown without one."""
+    message = agent_v2._error('invalid_field', constraint='chat:tool_sources', language=language)['error']['message']
+    assert '(' not in message
+    assert ('externe koppelingen' if language == 'nl-NL' else 'external connections') in message
 
 
 def fail_turns(chat: Chat, monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> None:

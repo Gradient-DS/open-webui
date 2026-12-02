@@ -15,8 +15,11 @@
 		liveGranted,
 		liveGrants,
 		LIVE_PROVIDERS,
+		mcpSignInError,
+		openMcpSignIn,
 		prefetchLiveConnections,
 		relinkPrompt,
+		signInToMcpServer,
 		type LiveFamily
 	} from '$lib/utils/live-connections';
 	import { toast } from 'svelte-sonner';
@@ -123,10 +126,34 @@
 	export let selectedToolIds: string[] = [];
 	export let selectedToolSourceIds: string[] = [];
 	export let externalConnections: ToolSource[] = [];
-	export let onRefreshExternalConnections = async () => {};
+	export let onRefreshExternalConnections = async (): Promise<ToolSource[]> => externalConnections;
 	$: showExternalConnections =
 		itemAllowed('external_connections') && externalConnections.length > 0;
 	$: if (show) void onRefreshExternalConnections();
+	// [Gradient] Picking a personal MCP server the person is not signed in to signs in first, in a
+	// popup this menu owns (it outlives the dropdown), and selects the server once it is connected.
+	let signingInSource: string | null = null;
+	async function signInToSource(source: ToolSource) {
+		if (signingInSource) return;
+		const popup = openMcpSignIn(source.name);
+		if (!popup) {
+			toast.error($i18n.t('Please allow popups to connect your account.'));
+			return;
+		}
+		signingInSource = source.id;
+		try {
+			await signInToMcpServer(localStorage.token, { id: source.id }, popup);
+			const fresh = await onRefreshExternalConnections();
+			if (fresh.find(({ id }) => id === source.id)?.sign_in !== 'connected')
+				throw new Error('Provider connection failed');
+			if (!selectedToolSourceIds.includes(source.id) && selectedToolSourceIds.length < 8)
+				selectedToolSourceIds = [...selectedToolSourceIds, source.id];
+		} catch (error) {
+			toast.error($i18n.t(mcpSignInError(error), { name: source.name }));
+		} finally {
+			signingInSource = null;
+		}
+	}
 	export let selectedSkillIds: string[] = [];
 	export let selectedFilterIds: string[] = [];
 	export let toggleFilters: ToggleFilter[] = [];
@@ -1240,7 +1267,12 @@
 					{/if}
 
 					{#if tab === 'external_connections'}
-						<ExternalConnections sources={externalConnections} bind:selectedToolSourceIds />
+						<ExternalConnections
+							sources={externalConnections}
+							bind:selectedToolSourceIds
+							signingIn={signingInSource}
+							onSignIn={signInToSource}
+						/>
 					{:else if tab === 'knowledge'}
 						<Knowledge {onSelect} />
 					{:else if tab === 'notes'}

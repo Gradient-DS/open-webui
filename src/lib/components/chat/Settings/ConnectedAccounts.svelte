@@ -7,7 +7,7 @@
 	import { toast } from 'svelte-sonner';
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import * as cloudSync from '$lib/apis/cloudSync';
-	import type { Connection } from '$lib/apis/cloudSync';
+	import type { Connection, McpServer } from '$lib/apis/cloudSync';
 	import Badge from '$lib/components/common/Badge.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import UserSettingSection from './UserSettingSection.svelte';
@@ -17,17 +17,26 @@
 		trustedConnectOrigins,
 		connectionOutcome
 	} from '$lib/components/workspace/Knowledge/utils/cloudSync';
-	import { relinkPrompt } from '$lib/utils/live-connections';
+	import {
+		mcpSignInError,
+		openMcpSignIn,
+		relinkPrompt,
+		signInToMcpServer
+	} from '$lib/utils/live-connections';
 	import { openConnectPopup } from '$lib/utils/popup';
 
 	const i18n = getContext<Writable<I18n>>('i18n');
 	let accounts: Connection[] = [];
+	// [Gradient] Personal MCP servers: each person signs in to them with their own account.
+	let servers: McpServer[] = [];
+	let serversError = false;
 	let usage: Record<string, number | null> = {};
 	let loading = true;
 	let loadError = false;
 	let busy = false;
 	let destroyed = false;
 	let disconnectTarget: Connection | null = null;
+	let disconnectServer: McpServer | null = null;
 	let showDisconnect = false;
 	let cancelAuthorization: (() => void) | undefined;
 	const provider = (account: Connection) =>
@@ -44,8 +53,15 @@
 	async function refresh() {
 		loadError = false;
 		try {
-			const connections = await cloudSync.listConnections(localStorage.token);
-			const visible = connections.filter((account) => account.lifecycle !== 'revoked');
+			const [connections, personal] = await Promise.all([
+				cloudSync.listConnections(localStorage.token),
+				// Their own failure leaves the provider accounts usable.
+				cloudSync.listMcpServers(localStorage.token).catch(() => null)
+			]);
+			// A personal server's connection is listed under its server, by the server's name.
+			const visible = connections.filter(
+				(account) => account.lifecycle !== 'revoked' && account.source_kind !== 'mcp'
+			);
 			const counts = await Promise.all(
 				visible.map(async (account) => {
 					try {
@@ -58,6 +74,8 @@
 			);
 			if (destroyed) return;
 			accounts = visible;
+			servers = personal ?? [];
+			serversError = personal === null;
 			usage = Object.fromEntries(counts);
 		} catch {
 			if (!destroyed) loadError = true;
@@ -142,13 +160,41 @@
 			});
 	}
 
+	// Connect without a connection, Reconnect on the person's own one; the same popup and done page.
+	async function signIn(server: McpServer) {
+		if (busy) return;
+		const popup = openMcpSignIn(server.name);
+		if (!popup) {
+			toast.error($i18n.t('Please allow popups to connect your account.'));
+			return;
+		}
+		busy = true;
+		let cancelled = false;
+		cancelAuthorization = () => {
+			cancelled = true;
+			popup.close();
+		};
+		try {
+			await signInToMcpServer(localStorage.token, server, popup);
+		} catch (error) {
+			if (!cancelled && !destroyed)
+				toast.error($i18n.t(mcpSignInError(error), { name: server.name }));
+		} finally {
+			cancelAuthorization = undefined;
+			busy = false;
+			if (!destroyed) void refresh();
+		}
+	}
+
 	async function disconnect() {
-		const target = disconnectTarget;
+		const target = disconnectTarget ?? disconnectServer;
+		const id = disconnectTarget?.id ?? disconnectServer?.connection_id;
 		disconnectTarget = null;
-		if (!target || busy) return;
+		disconnectServer = null;
+		if (!target || !id || busy) return;
 		busy = true;
 		try {
-			await cloudSync.revokeConnection(localStorage.token, target.id);
+			await cloudSync.revokeConnection(localStorage.token, id);
 			if (!destroyed) await refresh();
 		} catch {
 			if (!destroyed) toast.error($i18n.t('Failed to disconnect account.'));
@@ -176,10 +222,17 @@
 		<button type="button" class="self-start text-xs underline" on:click={refresh}
 			>{$i18n.t('Retry loading accounts')}</button
 		>
-	{:else if !accounts.length}<p class="text-xs text-gray-500 dark:text-gray-400">
+	{:else if !accounts.length && !servers.length && !serversError}<p
+			class="text-xs text-gray-500 dark:text-gray-400"
+		>
 			{$i18n.t('No connected accounts yet. Add a source in a knowledge base to connect.')}
 		</p>
 	{:else}
+		{#if serversError}
+			<p role="alert" class="text-xs text-red-600">
+				{$i18n.t('Failed to check external connections.')}
+			</p>
+		{/if}
 		{#each accounts as account (account.id)}
 			<div
 				class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 p-3 dark:border-gray-800"
@@ -222,14 +275,69 @@
 				</div>
 			</div>
 		{/each}
+		{#each servers as server (server.id)}
+			<div
+				class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 p-3 dark:border-gray-800"
+			>
+				<div class="min-w-0 space-y-1">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-sm">{server.name}</span><Badge
+							content={$i18n.t(
+								server.sign_in === 'connected'
+									? 'Connected'
+									: server.connection_id
+										? 'Needs reconnect'
+										: 'Not connected'
+							)}
+							type={server.sign_in === 'connected'
+								? 'success'
+								: server.connection_id
+									? 'error'
+									: 'muted'}
+						/>
+					</div>
+					<p class="text-xs text-gray-500 dark:text-gray-400">
+						{$i18n.t('External connection: chats use its tools with your own account.')}
+					</p>
+				</div>
+				<div class="flex gap-3 text-xs">
+					{#if server.connection_id}
+						<button
+							type="button"
+							class="underline disabled:opacity-50"
+							disabled={busy}
+							on:click={() => signIn(server)}>{$i18n.t('Reconnect')}</button
+						>
+						<button
+							type="button"
+							class="underline disabled:opacity-50"
+							disabled={busy}
+							on:click={() => {
+								disconnectServer = server;
+								showDisconnect = true;
+							}}>{$i18n.t('Disconnect')}</button
+						>
+					{:else}
+						<button
+							type="button"
+							class="underline disabled:opacity-50"
+							disabled={busy}
+							on:click={() => signIn(server)}>{$i18n.t('Connect')}</button
+						>
+					{/if}
+				</div>
+			</div>
+		{/each}
 	{/if}
 </UserSettingSection>
 
 <DisconnectAccountDialog
 	bind:show={showDisconnect}
-	provider={disconnectTarget ? provider(disconnectTarget) : ''}
+	provider={disconnectTarget ? provider(disconnectTarget) : (disconnectServer?.name ?? '')}
+	tools={disconnectServer !== null}
 	on:confirm={disconnect}
 	on:cancel={() => {
 		disconnectTarget = null;
+		disconnectServer = null;
 	}}
 />
