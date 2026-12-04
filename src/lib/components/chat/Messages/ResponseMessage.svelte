@@ -71,6 +71,8 @@
 	import { KokoroWorker } from '$lib/workers/KokoroWorker';
 	import { consentLabels } from '$lib/utils/live-connections';
 	import ConnectOneDrive from './ConnectOneDrive.svelte';
+	import ToolQuestionCard from './ToolQuestion.svelte'; // [Claude] GRA-892
+	import { isToolQuestion, type ToolQuestion } from '$lib/utils/toolQuestions';
 	import FileItem from '$lib/components/common/FileItem.svelte';
 	import FollowUps from './ResponseMessage/FollowUps.svelte';
 	import { fade } from 'svelte/transition';
@@ -108,6 +110,7 @@
 		// [Gradient] answered_model: set when a fallback answered a v2 turn. agent_v2: the turn's soev-api thread.
 		meta?: { answered_model?: string; agent_v2?: { thread_id?: string } };
 		notices?: string[]; // [Claude] Chat items a v2 turn ran without, shown above its answer.
+		question?: ToolQuestion | null; // [Claude] The agent's question before a call that changes data (GRA-892).
 		content: string;
 		output?: OutputItem[];
 		files?: {
@@ -1410,6 +1413,11 @@
 									error={message?.error}
 									model={message?.model ?? null}
 								/>
+							{/if}
+
+							<!-- [Claude] GRA-892: the agent asks before a tool call that changes data. -->
+							{#if isToolQuestion(message?.question)}
+								<ToolQuestionCard messageId={message.id} question={message.question} />
 							{/if}
 
 							{#if (message?.uiBlocks ?? []).length > 0}
