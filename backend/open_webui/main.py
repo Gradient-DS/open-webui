@@ -226,6 +226,7 @@ from open_webui.soev.availability import SoevNotConfigured
 from open_webui.soev.client import SoevApiError
 from open_webui.soev.errors import problem_message
 from open_webui.soev.login_attach import validate_login_config
+from open_webui.soev import question_routes
 from open_webui.soev.thread_approvals import require_legacy_approval
 from open_webui.soev.product_surface import product_permissions, product_router
 from open_webui.soev.thread_content import refuse_local_content
@@ -946,6 +947,8 @@ app.include_router(export.router, prefix='/api/v1/export', tags=['export'])
 
 
 app.include_router(product_router(chats.router, exclude={'/{id}/compact'}), prefix='/api/v1/chats', tags=['chats'])
+# [Claude] The answer to the agent's question before a tool call that changes data (GRA-892).
+app.include_router(question_routes.router, prefix='/api/v1/chats', tags=['chats'])
 app.include_router(notes.router, prefix='/api/v1/notes', tags=['notes'])
 
 
