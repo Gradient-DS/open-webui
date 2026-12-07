@@ -30,7 +30,8 @@
 	import { extractDocumentsFromMessage } from '$lib/utils/agentDocument';
 	import { v4 as uuidv4 } from 'uuid';
 	import { toast } from 'svelte-sonner';
-	import { hasFeatureAccess } from '$lib/utils/features';
+	import { hasFeatureAccess, isFeatureEnabled, sandboxAvailable } from '$lib/utils/features';
+	import { deliveredFileName, isDeliveredFile } from '$lib/utils/deliveredFile';
 
 	import { getContext, onDestroy, onMount, setContext, tick } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -65,6 +66,8 @@
 		artifactContents,
 		showDocument,
 		documentContents,
+		openDocumentTabSignal,
+		requestedWorkspaceFile,
 		tools,
 		toolServers,
 		terminalServers,
@@ -479,6 +482,8 @@
 		} = value);
 		composerInitialized = true;
 	};
+	// [Gradient] The Workspace switch (feature id `workspace`); not a remembered composer preference.
+	let workspaceEnabled = false;
 	let webSearchActive = false;
 	let showWebSearchConfirm = false;
 	let pendingWebSearchPrompt: string | null = null;
@@ -1014,12 +1019,13 @@
 
 		files = [];
 		composerInitialized = false;
+		workspaceEnabled = false;
 
 		const storageChatInput = sessionStorage.getItem(
 			`chat-input${chatIdProp ? `-${chatIdProp}` : ''}`
 		);
 
-		const loadResult = chatIdProp ? await loadChat() : 'not_found';
+		const loadResult = chatIdProp ? await loadChat(true) : 'not_found';
 
 		if (loadResult === 'aborted') {
 			return; // a newer navigateHandler is in charge; don't reset loading or redirect
@@ -1092,6 +1098,7 @@
 		files = [];
 		composerInitialized = false;
 		restoreComposerPreferences(composerPreferences(composerUserDefaults($settings.composerTools)));
+		workspaceEnabled = false;
 		prompt = '';
 		messageInput?.setText('');
 		await chatId.set('');
@@ -1143,6 +1150,22 @@
 			}
 		}
 	}
+
+	// [Gradient] The Workspace switch is stored with the chat as soon as it changes, so a reload
+	// or reopening the chat never brings back an older state.
+	let lastSavedWorkspace = false;
+	$: if (workspaceEnabled !== lastSavedWorkspace && !loading && !settingDefaults) {
+		lastSavedWorkspace = workspaceEnabled;
+		if ($chatId && !$temporaryChatEnabled && history?.currentId) {
+			saveChatHandler($chatId, history);
+		}
+	}
+
+	// [Gradient] What a chat stores and a turn carries: the composer choices and the Workspace switch.
+	const chatFeatures = () => ({
+		...composerFeatures(currentComposerPreferences()),
+		workspace: workspaceEnabled
+	});
 
 	const saveSessionSelectedModels = () => {
 		const selectedModelsString = JSON.stringify(selectedModels);
@@ -1347,6 +1370,11 @@
 						$user?.permissions?.features?.code_interpreter
 					) {
 						codeInterpreterEnabled = defaultFeatureIds.includes('code_interpreter');
+					}
+
+					// [Gradient] The workspace switch follows the model default; it is not a saved composer choice.
+					if (model.info?.meta?.capabilities?.['workspace'] && sandboxAvailable()) {
+						workspaceEnabled = defaultFeatureIds.includes('workspace');
 					}
 				}
 
@@ -1605,7 +1633,20 @@
 					message.content = data.content;
 				} else if (type === 'chat:message:files' || type === 'files') {
 					const previous = new Set((message.files ?? []).map((file: ChatAttachment) => file.id));
+					const shown = new Set(
+						(message.files ?? []).filter(isDeliveredFile).map((f) => f.object_id)
+					);
 					message.files = data.files;
+					// [Gradient] A newly delivered workspace file opens the document panel, like a generated document.
+					const delivered = (data.files ?? [])
+						.filter(isDeliveredFile)
+						.filter((file) => !shown.has(file.object_id));
+					if (delivered.length && ($settings?.detectDocuments ?? true) && !$mobile) {
+						requestedWorkspaceFile.set(delivered.at(-1) ?? null);
+						showDocument.set(true);
+						showControls.set(true);
+						openDocumentTabSignal.update((n) => n + 1);
+					}
 					chatFiles = mergeFiles(
 						chatFiles,
 						message.files.filter(
@@ -2272,6 +2313,7 @@
 		} else {
 			artifactContents.set([]);
 			documentContents.set([]);
+			requestedWorkspaceFile.set(null);
 		}
 	};
 
@@ -2396,6 +2438,19 @@
 						}))
 					];
 				}
+				// [Gradient] Workspace files an agent delivered open in the same panel.
+				const delivered = (message?.files ?? []).filter(isDeliveredFile);
+				docs = [
+					...docs,
+					...delivered.map((file) => ({
+						title: deliveredFileName(file),
+						content: '',
+						format: 'markdown' as const,
+						done: true,
+						file,
+						messageId: message.id
+					}))
+				];
 			}
 		});
 		documentContents.set(docs);
@@ -2554,6 +2609,7 @@
 		await showArtifacts.set(false);
 		await showDocument.set(false);
 		documentContents.set([]);
+		requestedWorkspaceFile.set(null);
 
 		if (!embedded && $page.url.pathname.includes('/c/')) {
 			window.history.replaceState(window.history.state, '', `/`);
@@ -2602,6 +2658,8 @@
 		if (writerParam !== null) {
 			documentWriterEnabled = ['true', 'auto', 'required'].includes(writerParam);
 		}
+
+		if ($page.url.searchParams.get('workspace') === 'true') workspaceEnabled = true;
 
 		if ($page.url.searchParams.get('tools')) {
 			selectedToolIds = $page.url.searchParams
@@ -2803,10 +2861,23 @@
 		}, 1000);
 	};
 
-	const loadChat = async () => {
+	const loadChat = async (opening = false) => {
 		assistantDefaultModelBlocked.set(true);
 		// [Gradient] Retain tri-state loading and abort before any stale result is applied.
 		const targetId = chatIdProp || $chatId;
+		const sameChat = chat?.id === targetId;
+		// [Gradient] A reload of the open chat (after a turn, a retry, a reconnect) keeps the Workspace switch as
+		// the user left it. Opening a chat restores its stored state; one saved before the switch was stored starts
+		// as its assistant does.
+		const restoreWorkspace = (features: Record<string, unknown> | null | undefined) => {
+			if (opening || !sameChat) {
+				workspaceEnabled =
+					typeof features?.workspace === 'boolean'
+						? features.workspace
+						: ($activeAssistant?.info?.meta?.defaultFeatureIds ?? []).includes('workspace');
+			}
+			lastSavedWorkspace = workspaceEnabled;
+		};
 		const isStaleLoad = () => (chatIdProp || $chatId) !== targetId;
 		noteChatDebug('loadChat start');
 		// chatIdProp is empty for chats started from the home page (URL set via replaceState)
@@ -2847,6 +2918,7 @@
 				)
 			);
 			lastSavedFeatures = JSON.stringify(currentComposerPreferences());
+			restoreWorkspace(preferences?.features);
 			tags = threadPage!.tags.map((name) => ({ name }));
 			chatTitle.set(threadPage!.title ?? $i18n.t('New Chat'));
 			const model = Object.values(projected.messages)
@@ -2939,6 +3011,7 @@
 					)
 				);
 				lastSavedFeatures = JSON.stringify(currentComposerPreferences());
+				restoreWorkspace(chatContent?.features);
 
 				// Load tasks from chat-level DB field
 				chatTasks = chat?.tasks ?? [];
@@ -4159,6 +4232,7 @@
 					$user?.permissions?.features?.document_writer
 						? documentWriterEnabled
 						: false,
+				workspace: sandboxAvailable() ? workspaceEnabled : false,
 				// [Gradient] A family known to have no grant is never sent on.
 				live_documents: $config?.features?.enable_live_documents
 					? grantedLiveState(liveDocumentsState, liveGranted($liveGrants, 'live_documents'))
@@ -4767,7 +4841,7 @@
 				message.position,
 				content,
 				selectedModels[0],
-				composerFeatures(currentComposerPreferences())
+				chatFeatures()
 			);
 			await createThreadVersion(threadPage, at, input, 'edit');
 		} catch (error) {
@@ -4797,11 +4871,7 @@
 				const last = page.messages.at(-1);
 				if (message.position && message.position !== last?.position)
 					throw new Error($i18n.t('Reload this chat to continue'));
-				const { at, input } = threadRegenerationInput(
-					page,
-					message.model,
-					composerFeatures(currentComposerPreferences())
-				);
+				const { at, input } = threadRegenerationInput(page, message.model, chatFeatures());
 				await createThreadVersion(page, at, input, 'regenerate');
 			} catch (error) {
 				toast.error(`${error}`);
@@ -4926,7 +4996,7 @@
 				{
 					id: _chatId,
 					title: $i18n.t('New Chat'),
-					features: composerFeatures(currentComposerPreferences()),
+					features: chatFeatures(),
 					models: selectedModels,
 					system: $settings.system ?? undefined,
 					params: params,
@@ -4973,7 +5043,7 @@
 	const saveChatHandler = (_chatId, history) => {
 		if ($chatId !== _chatId || $temporaryChatEnabled) return chatSaveQueue;
 		if ($config?.features?.enable_v2_threads) {
-			const features = composerFeatures(currentComposerPreferences());
+			const features = chatFeatures();
 			chatSaveQueue = chatSaveQueue
 				.then(async () => {
 					if (savedThreadFeatures?.id === _chatId && equal(savedThreadFeatures.features, features))
@@ -4992,7 +5062,7 @@
 			messages: createMessagesList(history, history.currentId),
 			params: structuredClone(params),
 			files: structuredClone(chatFiles),
-			features: composerFeatures(currentComposerPreferences())
+			features: chatFeatures()
 		};
 		chatSaveQueue = chatSaveQueue
 			.then(async () => {
@@ -5491,6 +5561,7 @@
 										bind:imageGenerationEnabled
 										bind:codeInterpreterEnabled
 										bind:documentWriterEnabled
+										bind:workspaceEnabled
 										{pendingOAuthTools}
 										{oauthRedirectHandler}
 										bind:liveDocumentsState
@@ -5588,6 +5659,7 @@
 										bind:selectedFilterIds
 										bind:imageGenerationEnabled
 										bind:codeInterpreterEnabled
+										bind:workspaceEnabled
 										{pendingOAuthTools}
 										bind:documentWriterEnabled
 										{oauthRedirectHandler}
@@ -5656,6 +5728,7 @@
 									bind:documentWriterEnabled
 									bind:liveDocumentsState
 									bind:liveMailState
+									bind:workspaceEnabled
 									bind:webSearchEnabled
 									bind:atSelectedModel
 									bind:showCommands

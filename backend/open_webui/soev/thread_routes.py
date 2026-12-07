@@ -2,13 +2,13 @@
 
 from collections.abc import Awaitable, Callable
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.responses import JSONResponse, Response
 
-from open_webui.soev import threads
+from open_webui.soev import thread_objects, threads
 from open_webui.soev.threads import CreatedThread, Organization, ThreadError
 
 NO_STORE = {'Cache-Control': 'private, no-store', 'Vary': 'Authorization, Cookie'}
@@ -127,6 +127,17 @@ def create_thread_router(
         if create_fork is not None:
             return await create_fork(user.id, thread_id, form.at, form.version, form.kind)
         return await threads.build_client().fork(thread_id, at=form.at, version=form.version, kind=form.kind)
+
+    # [Gradient] One object of a thread (a file the sandbox delivered, a rendered page), for the thread's owner only.
+    # It needs the agent route, not the thread path: chats kept locally run their turns in soev-api threads too.
+    @router.get('/{thread_id}/objects/{object_id}')
+    async def thread_object(
+        thread_id: str = Path(pattern=thread_objects.THREAD_ID),
+        object_id: str = Path(pattern=thread_objects.OBJECT_ID),
+        name: str | None = Query(None, min_length=1, max_length=255),
+        user=Depends(get_verified_user),
+    ):
+        return await thread_objects.download(user, thread_id, object_id, name)
 
     @router.get('/{thread_id}')
     async def projection(

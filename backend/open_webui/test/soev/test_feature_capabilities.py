@@ -26,6 +26,18 @@ async def test_live_tool_admission(monkeypatch, platform_capabilities, feature, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('present', [False, True])
+async def test_sandbox_admission_follows_the_platform_capability(monkeypatch, platform_capabilities, present):
+    monkeypatch.setattr(config, 'SOEV_API_URL', 'https://soev.invalid')
+    monkeypatch.setattr(env, 'AGENT_API_ENABLED', True)
+    if present:
+        platform_capabilities.add(capabilities.SANDBOX)
+    assert await agent_v2._sandbox_allowed() is present
+    monkeypatch.setattr(env, 'AGENT_API_ENABLED', False)
+    assert not await agent_v2._sandbox_allowed()
+
+
+@pytest.mark.asyncio
 async def test_images_refused_without_platform_calls(monkeypatch, platform_capabilities):
     monkeypatch.setattr(config, 'SOEV_API_URL', 'https://soev.invalid')
     platform_capabilities.discard('images')
@@ -68,6 +80,7 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
         'onedrive.enable_personal': enabled,
     }
     monkeypatch.setattr(main.Config, 'get_many', AsyncMock(return_value=saved))
+    platform_capabilities.add(capabilities.SANDBOX)
     if not present:
         platform_capabilities.clear()
     request = Request(
@@ -82,6 +95,8 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     for flag in ['enable_live_mail', 'enable_live_documents', 'feature_meetings', 'enable_onedrive_business']:
         assert bool(result['features'][flag]) is (present and enabled)
     assert bool(result['features']['enable_onedrive_integration']) is present
+    # The sandbox has no tenant switch: the platform's capability alone offers it.
+    assert result['features']['enable_sandbox'] is present
     assert result['features']['feature_agent_api_enabled'] is True
     assert result['features']['meeting_default_language'] == 'en'
     assert result['features']['meeting_max_minutes'] == 90

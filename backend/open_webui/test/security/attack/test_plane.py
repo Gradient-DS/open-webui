@@ -271,7 +271,7 @@ def test_order_reads_then_writes_then_deletes_then_destructive():
         'DELETE /a',
         destructive,
     ]
-    assert len(plane.operations()) == 290
+    assert len(plane.operations()) == 291
     assert set(plane.operations()[-len(seeds.DESTRUCTIVE) :]) == seeds.DESTRUCTIVE.keys()
 
 
@@ -923,6 +923,23 @@ def test_conversation_versions_is_a_platform_owner_read(monkeypatch):
     assert outcomes[route].entered
 
 
+def test_thread_object_download_is_a_platform_owner_read(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    path = '/api/v1/threads/{thread_id}/objects/{object_id}'
+    route = f'GET {path}'
+    client = fake_client()
+    spec = {'paths': {path: {'get': seeds.SPEC['paths'][path]['get']}}}
+    assert route in seeds.ordinary_targets() and route not in seeds.DESTRUCTIVE
+    assert route in seeds.SOEV_BACKED
+    object_id = 'b' * 32
+    parameters = {(path, 'thread_id'): 'owner-thread', (path, 'object_id'): object_id}
+    outcomes = plane.drive_every_route(client, parameters, spec=spec)
+    client.request.assert_called_once_with('GET', f'/api/v1/threads/owner-thread/objects/{object_id}')
+    assert outcomes[route].entered
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'waive')
+    assert seeds.route_waived(route)
+
+
 def test_conversation_mark_read_is_driven_as_a_bodyless_write(monkeypatch):
     monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
     path = '/api/v1/threads/{thread_id}/read'
@@ -943,7 +960,7 @@ def test_conversation_mark_read_is_driven_as_a_bodyless_write(monkeypatch):
 
 
 def test_fanout_queries_extend_existing_reads_without_adding_routes():
-    assert len(plane.operations()) == 290
+    assert len(plane.operations()) == 291
     for path, name in [
         ('/api/v1/chats/', 'include_sidebar'),
         ('/api/v1/chats/list', 'include_sidebar'),
@@ -958,7 +975,7 @@ def test_fanout_queries_extend_existing_reads_without_adding_routes():
 
 def test_changed_file_routes_keep_the_same_plane_and_no_exemption():
     routes = set(plane.operations())
-    assert len(routes) == 290
+    assert len(routes) == 291
     assert {
         'POST /api/v1/files/',
         'GET /api/v1/files/{id}/content',
@@ -975,7 +992,7 @@ def test_changed_file_routes_keep_the_same_plane_and_no_exemption():
 
 def test_original_recovery_and_edit_refusal_do_not_remove_operations():
     routes = set(plane.operations())
-    assert len(routes) == 290
+    assert len(routes) == 291
     assert {
         'POST /api/v1/files/{id}/data/content/update',
         'GET /api/v1/files/{id}/content',

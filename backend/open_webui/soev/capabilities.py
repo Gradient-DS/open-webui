@@ -17,6 +17,7 @@ LIVE_MAIL = 'live_mail'
 CLOUD_SYNC = 'cloud_sync'
 MEETINGS = 'meetings'
 IMAGES = 'images'
+SANDBOX = 'sandbox'
 
 TTL_SECONDS = 60
 RETRY_SECONDS = 10

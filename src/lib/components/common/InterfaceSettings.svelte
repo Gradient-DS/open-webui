@@ -1,6 +1,6 @@
 <script lang="ts">
 	// [Gradient] Preserve tenant gates in both personal and default interface settings.
-	import { isFeatureEnabled } from '$lib/utils/features';
+	import { isFeatureEnabled, sandboxAvailable } from '$lib/utils/features';
 	import { config, settings, user } from '$lib/stores';
 	import { onMount, getContext } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -1735,9 +1735,9 @@
 			</p>
 		</div>
 	{/if}
-	<!-- [Gradient] Document Writer detection follows the shared settings inheritance. -->
-	{#if isFeatureEnabled('document_writer')}
-		<div class={sectionHeadingClass}>{$i18n.t('Document writer')}</div>
+	<!-- [Gradient] Detection is shared by generated documents and workspace files. -->
+	{#if isFeatureEnabled('document_writer') || sandboxAvailable()}
+		<div class={sectionHeadingClass}>{$i18n.t('Documents')}</div>
 		<div>
 			<div class={settingRowClass}>
 				<div id="detect-documents-label" class={settingLabelClass}>

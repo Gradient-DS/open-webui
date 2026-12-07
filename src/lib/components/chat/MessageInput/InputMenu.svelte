@@ -23,6 +23,7 @@
 		type LiveFamily
 	} from '$lib/utils/live-connections';
 	import { toast } from 'svelte-sonner';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 
 	import { config, user, tools as _tools, skills as _skills, toolServers } from '$lib/stores';
 
@@ -48,6 +49,7 @@
 	import Photo from '$lib/components/icons/Photo.svelte';
 	import Terminal from '$lib/components/icons/Terminal.svelte';
 	import Document from '$lib/components/icons/Document.svelte';
+	import CommandLine from '$lib/components/icons/CommandLine.svelte';
 	import Wrench from '$lib/components/icons/Wrench.svelte';
 	import Cube from '$lib/components/icons/Cube.svelte';
 	import Sparkles from '$lib/components/icons/Sparkles.svelte';
@@ -212,6 +214,15 @@
 	export let showCodeInterpreterButton = false;
 	export let codeInterpreterEnabled = false;
 	export let showDocumentWriterButton = false;
+	// [Gradient] The Workspace switch: on/off, editing follows creation.
+	export let showWorkspaceButton = false;
+	export let workspaceEnabled = false;
+	// Whether this chat already ran something in the workspace: turning it off then asks first.
+	export let workspaceUsed = false;
+	// The active assistant has Workspace on: it stays on, or the row says why it cannot run.
+	export let workspaceRequired = false;
+	export let workspaceBlockedReason = '';
+	let showWorkspaceOffConfirm = false;
 	export let documentWriterEnabled = true;
 	export let oauthRedirectHandler: (tool: {
 		id: string;
@@ -346,6 +357,8 @@
 		(showCodeInterpreterButton || codeInterpreterEnabled);
 	$: showDocumentWriter =
 		itemAllowed('document_writer') && (showDocumentWriterButton || documentWriterEnabled);
+	$: showWorkspace =
+		itemAllowed('workspace') && (showWorkspaceButton || workspaceEnabled || workspaceRequired);
 	$: showToolPermissions =
 		toolPermissionsEnabled && itemAllowed('tools') && isFeatureEnabled('tools');
 
@@ -613,7 +626,7 @@
 
 	// [Gradient] Exported for the pinned composer buttons.
 	export const toggleFeature = (
-		tool: 'image_generation' | 'code_interpreter' | 'document_writer'
+		tool: 'image_generation' | 'code_interpreter' | 'document_writer' | 'workspace'
 	) => {
 		if (tool === 'image_generation') {
 			imageGenerationEnabled = !imageGenerationEnabled;
@@ -625,6 +638,11 @@
 			}
 		} else if (tool === 'code_interpreter') {
 			codeInterpreterEnabled = !codeInterpreterEnabled;
+		} else if (tool === 'workspace') {
+			if (workspaceEnabled && workspaceRequired) {
+				toast.message($i18n.t('Workspace is always on with this assistant'));
+			} else if (workspaceEnabled && workspaceUsed) showWorkspaceOffConfirm = true;
+			else workspaceEnabled = !workspaceEnabled;
 		} else {
 			documentWriterEnabled = !documentWriterEnabled;
 		}
@@ -642,6 +660,18 @@
 	const subRowClass =
 		'relative flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/60';
 </script>
+
+<ConfirmDialog
+	bind:show={showWorkspaceOffConfirm}
+	title={$i18n.t('Turn off Workspace?')}
+	message={$i18n.t(
+		'This chat has already used the workspace. With Workspace off, the assistant can no longer read or change the files it made there. You can turn it on again at any time.'
+	)}
+	confirmLabel={$i18n.t('Turn off')}
+	on:confirm={() => {
+		workspaceEnabled = false;
+	}}
+/>
 
 <AttachWebpageModal
 	bind:show={showAttachWebpageModal}
@@ -1110,6 +1140,33 @@
 							onClick={() => showDocumentWriterButton && toggleFeature('document_writer')}
 						>
 							<Document slot="icon" className="size-3.5" strokeWidth="1.75" />
+						</MenuItem>
+					{/if}
+
+					{#if showWorkspace}
+						<MenuItem
+							label={$i18n.t('Workspace')}
+							pinId="workspace"
+							toggle={workspaceEnabled}
+							tooltipPlacement="top-start"
+							tooltip={!showWorkspaceButton
+								? `${workspaceRequired ? `${$i18n.t('This assistant needs Workspace.')} ` : ''}${$i18n.t(workspaceBlockedReason || 'Unavailable')}`
+								: workspaceRequired
+									? $i18n.t('Always on with this assistant')
+									: workspaceEnabled
+										? $i18n.t('Make files, analyse data and draw charts in a secure workspace')
+										: $i18n.t(TOOL_OFF_DESCRIPTION)}
+							ariaLabel={stateAriaLabel(
+								$i18n.t('Workspace'),
+								workspaceEnabled,
+								workspaceEnabled
+									? $i18n.t('Make files, analyse data and draw charts in a secure workspace')
+									: $i18n.t(TOOL_OFF_DESCRIPTION)
+							)}
+							disabled={!showWorkspaceButton}
+							onClick={() => showWorkspaceButton && toggleFeature('workspace')}
+						>
+							<CommandLine slot="icon" className="size-3.5" strokeWidth="1.75" />
 						</MenuItem>
 					{/if}
 

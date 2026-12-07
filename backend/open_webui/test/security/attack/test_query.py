@@ -25,7 +25,8 @@ def query_spec():
 
 def test_committed_query_surface():
     targets = query.query_targets()
-    assert (len(targets), sum(map(len, targets.values()))) == (33, 73)
+    assert (len(targets), sum(map(len, targets.values()))) == (34, 74)
+    assert targets['GET /api/v1/threads/{thread_id}/objects/{object_id}'] == ['name']
     assert targets['POST /api/v1/meetings/audio'] == ['continues', 'name', 'thread_id']
     assert targets['GET /api/v1/models/model/sharing'] == ['id']
     assert targets['GET /api/v1/threads'] == ['cursor', 'q']

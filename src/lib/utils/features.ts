@@ -31,6 +31,12 @@ export type Feature =
 	| 'builtin_tools'
 	| 'browser_code_execution';
 
+/** [Gradient] Whether the platform offers the agent's sandbox (soev-api `/v1/capabilities` lists `sandbox`).
+ * Each person's use is decided by the platform when it starts the turn, as for web search. */
+export function sandboxAvailable(): boolean {
+	return get(config)?.features?.enable_sandbox === true;
+}
+
 /**
  * Check if a feature is enabled globally.
  * These flags apply to all users.

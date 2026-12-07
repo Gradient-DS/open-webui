@@ -16,6 +16,7 @@ SWITCHABLE_CAPABILITIES = frozenset(
         'image_generation',
         'code_interpreter',
         'document_writer',
+        'workspace',
         'live_documents',
         'live_mail',
     }
@@ -30,6 +31,7 @@ def effective_capabilities(llm_caps: dict | None, assistant_caps: dict | None) -
         {
             **llm_caps,
             **assistant_caps,
+            'workspace': llm_caps.get('workspace') is True,
             'vision': bool(llm_caps.get('vision', True) and assistant_caps.get('vision', True)),
         }
     )
