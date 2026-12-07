@@ -223,7 +223,6 @@ async def test_unentitled_knowledge_routes_refuse_every_user(live, role):
     [
         ('prompts', '/', 'feature.prompts'),
         ('models', '/list', 'feature.models'),
-        ('skills', '/', 'feature.skills'),
         ('notes', '/', 'notes.enable'),
         ('tools', '/', 'feature.tools'),
         ('terminals', '/', 'feature.terminal_servers'),
@@ -267,38 +266,6 @@ async def test_permission_endpoints_use_product_leaves(live):
             response = await api.get(path)
             assert response.status_code == 200, response.text
             assert response.json()['workspace']['knowledge'] is False
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('granted', [False, True])
-async def test_platform_skill_content_preserves_scoped_token_and_read_grants(live, monkeypatch, granted):
-    from fastapi.responses import Response
-    from open_webui.routers import skill_files
-    from open_webui.utils.auth import create_token, get_optional_verified_user
-
-    live.document['values']['feature.skills'] = True
-    live.document['values']['feature.skill_files'] = True
-    actor = SimpleNamespace(id='fictional-reader', role='user')
-    skill = SimpleNamespace(id='fictional-skill', user_id='fictional-owner')
-    monkeypatch.setattr(skill_files.Users, 'get_user_by_id', AsyncMock(return_value=actor))
-    monkeypatch.setattr(skill_files, '_get_skill_or_404', AsyncMock(return_value=skill))
-    monkeypatch.setattr(skill_files.AccessGrants, 'has_access', AsyncMock(return_value=granted))
-    stream = AsyncMock(return_value=Response('Fictional private file.'))
-    monkeypatch.setattr(skill_files, '_stream_skill_file', stream)
-    app = FastAPI()
-    app.include_router(skill_files.router)
-    app.dependency_overrides[get_optional_verified_user] = lambda: None
-    token = create_token({'id': actor.id, 'skill_id': skill.id, 'purpose': 'skill_file_read'})
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url='https://fictional-owui.invalid'
-    ) as api:
-        response = await api.get(
-            f'/id/{skill.id}/files/content',
-            params={'path': 'fictional-private.txt'},
-            headers={'Authorization': 'Bearer ' + token},
-        )
-    assert response.status_code == (200 if granted else 401), response.text
-    assert stream.await_count == int(granted)
 
 
 @pytest.mark.asyncio
@@ -411,27 +378,10 @@ async def test_legacy_uses_env_features_and_persistent_rows(live, monkeypatch):
     monkeypatch.setattr(Config, 'DEFAULTS', {'models.system_prompt': 'Fictional legacy prompt'})
     assert await Config.get('models.system_prompt') == 'Fictional legacy prompt'
     assert await feature_enabled('knowledge', True) is True
-    monkeypatch.setattr(config, 'FEATURE_SKILL_FILES', False)
-    assert await feature_enabled('skill_files') is False
+    monkeypatch.setattr(config, 'FEATURE_MODEL_METERS', False)
+    assert await feature_enabled('model_meters') is False
     await Config.upsert({'models.system_prompt': 'Fictional changed prompt'})
     assert await Config.get('models.system_prompt') == 'Fictional changed prompt'
-    assert not live.calls
-
-
-@pytest.mark.asyncio
-async def test_legacy_disabled_skill_routes_remain_absent(live, monkeypatch):
-    from open_webui.routers import skill_files
-
-    monkeypatch.setattr(env, 'AGENT_API_ENABLED', False)
-    monkeypatch.setattr(config, 'FEATURE_SKILL_FILES', False)
-    app = FastAPI()
-    app.include_router(skill_files.router)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url='https://fictional-owui.invalid'
-    ) as api:
-        for method in ('GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'):
-            response = await api.request(method, '/id/fictional-skill/files')
-            assert response.status_code == 404, response.text
     assert not live.calls
 
 

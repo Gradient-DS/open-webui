@@ -54,8 +54,6 @@ from open_webui.config import (
     ENABLE_DATA_EXPORT,
     # [Gradient] export formats
     ENABLE_DOCX_EXPORT,
-    # [Gradient] Skills
-    ENABLE_SKILL_EXECUTION,
     # OpenAI
     ENV,
     # [Gradient] Feature Flags (SaaS Tier Control) — env-only module vars
@@ -76,9 +74,6 @@ from open_webui.config import (
     FEATURE_PROMPTS,
     FEATURE_READ_ALOUD,
     FEATURE_REFERENCE_CHATS,
-    FEATURE_SIMPLE_ASSISTANT_BUILDER,
-    FEATURE_SKILL_FILES,
-    FEATURE_SKILLS,
     FEATURE_STRICT_DATA_SEPARATION,
     FEATURE_SYSTEM_PROMPT,
     FEATURE_TEMPORARY_CHAT,
@@ -199,8 +194,6 @@ from open_webui.routers import (
     prompts,
     retrieval,
     scim,
-    skill_files,
-    skills,
     tasks,
     terminals,
     tools,
@@ -958,8 +951,6 @@ app.include_router(
     prefix='/api/v1/tools',
     tags=['tools'],
 )
-app.include_router(skills.router, prefix='/api/v1/skills', tags=['skills'])
-app.include_router(skill_files.router, prefix='/api/v1/skills', tags=['skills'])
 
 app.include_router(memories.router, prefix='/api/v1/memories', tags=['memories'])
 app.include_router(folders.router, prefix='/api/v1/folders', tags=['folders'])
@@ -2392,17 +2383,12 @@ async def get_app_config(request: Request):
                     'feature_knowledge': await feature_enabled('knowledge', FEATURE_KNOWLEDGE),
                     'feature_prompts': await feature_enabled('prompts', FEATURE_PROMPTS),
                     'feature_tools': False,
-                    'feature_skills': await feature_enabled('skills', FEATURE_SKILLS),
-                    'feature_skill_files': await feature_enabled('skill_files', FEATURE_SKILL_FILES),
-                    'enable_skill_execution': ENABLE_SKILL_EXECUTION,
+                    'feature_skills': False,
                     'feature_chat_controls_sections': await feature_enabled(
                         'chat_controls_sections', FEATURE_CHAT_CONTROLS_SECTIONS
                     ),
                     'feature_webpage_url': False,
                     'feature_reference_chats': await feature_enabled('reference_chats', FEATURE_REFERENCE_CHATS),
-                    'feature_simple_assistant_builder': await feature_enabled(
-                        'simple_assistant_builder', FEATURE_SIMPLE_ASSISTANT_BUILDER
-                    ),
                     'feature_input_menu': await feature_enabled('input_menu', FEATURE_INPUT_MENU),
                     'feature_temporary_chat': await feature_enabled('temporary_chat', FEATURE_TEMPORARY_CHAT)
                     and not soev_threads.enabled(),

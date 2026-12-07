@@ -13,10 +13,9 @@
 
 	import Knowledge from './Knowledge.svelte';
 	import CapabilityToggles from './Simple/CapabilityToggles.svelte';
-	import { defaultLLMId } from '$lib/utils/assistants';
+	import { defaultLLMId, pickableLLMs } from '$lib/utils/assistants';
 	import AccessControlModal from '$lib/components/workspace/common/AccessControlModal.svelte';
 	import LockClosed from '$lib/components/icons/LockClosed.svelte';
-	import Cog6 from '$lib/components/icons/Cog6.svelte';
 	import Pin from '$lib/components/icons/Pin.svelte';
 	import PinSlash from '$lib/components/icons/PinSlash.svelte';
 
@@ -32,7 +31,6 @@
 		info: any,
 		options?: { skipNavigate?: boolean }
 	) => Promise<boolean | void> | boolean | void;
-	export let onAdvanced: () => void;
 
 	let loaded = false;
 	let loading = false;
@@ -51,6 +49,7 @@
 	let name = '';
 	let description = '';
 	let system = '';
+	let defaultModelId = '';
 	let profileImageUrl = `${WEBUI_BASE_URL}/static/favicon.png`;
 	let knowledge: any[] = [];
 	let toggles: AssistantToggles = togglesFromMeta({});
@@ -81,6 +80,18 @@
 	let mergeBase: any = { meta: {}, params: {} };
 
 	let showAccessControlModal = false;
+
+	// [Gradient] Evaluate the live assistant, including preserved tool ids and edited knowledge.
+	$: availableDefaultModels = pickableLLMs($models, {
+		id,
+		info: {
+			base_model_id: mergeBase.base_model_id ?? '',
+			meta: applyToggles({ ...mergeBase.meta, knowledge }, toggles)
+		}
+	});
+	$: if (defaultModelId && !availableDefaultModels.some((model) => model.id === defaultModelId)) {
+		defaultModelId = '';
+	}
 
 	const slugify = (s: string) =>
 		s
@@ -115,6 +126,7 @@
 			name = model.name ?? '';
 			description = model?.meta?.description ?? '';
 			system = model?.params?.system ?? '';
+			defaultModelId = model?.meta?.defaultModelId ?? '';
 			profileImageUrl = model?.meta?.profile_image_url ?? profileImageUrl;
 			knowledge = model?.meta?.knowledge ?? [];
 			toggles = togglesFromMeta(model?.meta ?? {});
@@ -122,7 +134,7 @@
 		}
 		await tick();
 		savedSnapshot = _snapshot();
-		hasBeenSaved = !!model;
+		hasBeenSaved = edit;
 		loaded = true;
 	});
 
@@ -133,6 +145,7 @@
 			name,
 			description,
 			system,
+			defaultModelId,
 			profileImageUrl,
 			knowledge,
 			toggles,
@@ -147,6 +160,7 @@
 		name,
 		description,
 		system,
+		defaultModelId,
 		profileImageUrl,
 		knowledge,
 		toggles,
@@ -174,6 +188,7 @@
 		info.id = id;
 		info.name = name;
 		info.meta = info.meta ?? {};
+		delete info.meta.skillIds;
 		info.params = info.params ?? {};
 
 		// The chat's model picker chooses the LLM; base_model_id only marks
@@ -188,6 +203,11 @@
 		info.meta.profile_image_url = profileImageUrl;
 		info.meta.description = description.trim() === '' ? null : description;
 		info.params.system = system.trim() === '' ? null : system;
+		if (defaultModelId) {
+			info.meta.defaultModelId = defaultModelId;
+		} else {
+			delete info.meta.defaultModelId;
+		}
 
 		if (knowledge.length > 0) {
 			info.meta.knowledge = knowledge;
@@ -208,6 +228,7 @@
 		// the Save button disappears until the user makes a new edit.
 		savedSnapshot = _snapshot();
 		hasBeenSaved = true;
+		mergeBase = info;
 		loading = false;
 		return true;
 	};
@@ -277,14 +298,6 @@
 						<div class="text-sm font-medium shrink-0">{$i18n.t('Sharing')}</div>
 					</button>
 				{/if}
-				<button
-					class="bg-gray-50 shrink-0 hover:bg-gray-100 text-black dark:bg-gray-850 dark:hover:bg-gray-800 dark:text-white transition px-2 py-1 rounded-full flex gap-1 items-center"
-					type="button"
-					on:click={onAdvanced}
-				>
-					<Cog6 strokeWidth="2.5" className="size-3.5 shrink-0" />
-					<div class="text-sm font-medium shrink-0">{$i18n.t('Advanced')}</div>
-				</button>
 			</div>
 		</div>
 
@@ -314,6 +327,28 @@
 				bind:value={system}
 				placeholder={$i18n.t('Tell the assistant how it should behave')}
 			></textarea>
+		</div>
+
+		<!-- [Gradient] An optional starting LLM; the chat keeps its own later choices. -->
+		<div>
+			<label for="assistant-default-model" class="block text-xs font-medium text-gray-500 mb-1"
+				>{$i18n.t('Default model')}</label
+			>
+			<select
+				id="assistant-default-model"
+				class="w-full rounded-lg px-3 py-2 text-sm bg-gray-50 dark:bg-gray-850 outline-hidden"
+				bind:value={defaultModelId}
+			>
+				<option value="">{$i18n.t('No preference')}</option>
+				{#each availableDefaultModels as model}
+					<option value={model.id}>{model.name ?? model.id}</option>
+				{/each}
+			</select>
+			<div class="text-xs text-gray-500 mt-1">
+				{$i18n.t(
+					'Selected when someone starts a new chat with this assistant. They can still switch model in the chat.'
+				)}
+			</div>
 		</div>
 
 		<div>

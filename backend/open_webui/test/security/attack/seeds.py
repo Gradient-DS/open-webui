@@ -321,25 +321,6 @@ def seed_model(ctx, parameter):
     return model_id
 
 
-def seed_skill_bundle(ctx, parameter):
-    skill_id = f'fictional-skill-{ctx.token}'
-    created = ctx.request(
-        'POST',
-        '/api/v1/skills/create',
-        actor=ctx.client,
-        json={'id': skill_id, 'name': skill_id, 'content': 'Fictional skill instructions.'},
-    )
-    skill_id = _extract(created, 'id', name=parameter['key'], via='POST /api/v1/skills/create')
-    for path in ('fictional-edit.txt', 'fictional-move.txt', 'fictional-remove.txt'):
-        ctx.request(
-            'POST',
-            f'/api/v1/skills/id/{skill_id}/files',
-            actor=ctx.client,
-            json={'path': path, 'content': 'Fictional skill file.'},
-        )
-    return skill_id
-
-
 def seed_chat(ctx, parameter):
     if runtime_soev_backed() != 'drive':
         return _seed_endpoint(ctx, parameter)
@@ -556,7 +537,6 @@ _SEEDERS = {
         upstream_path,
         seed_export,
         seed_model,
-        seed_skill_bundle,
         seed_chat,
         seed_chat_message,
         seed_chat_share,

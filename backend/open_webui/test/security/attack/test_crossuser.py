@@ -24,35 +24,10 @@ def test_inventory_resolves_every_committed_operation_including_named_methods_an
     # Operations whose id the surface records as unseedable are out of scope: an
     # ownership check needs a resource that exists, and counting them would make the
     # pass look as though it left ownership unverified rather than unseedable.
-    expected = (
-        admins
-        | {r for r in plane.operations() if '{' in r}
-        | set(platform_operations())
-        | {e['route'] for e in seeds.SURFACE.get('body_target', [])}
-    )
+    expected = admins | {r for r in plane.operations() if '{' in r} | set(platform_operations())
     unseedable = {r for r in expected if not crossuser._is_seedable(r, seeds.SURFACE)}
     assert unseedable, 'expected at least one unseedable operation to be excluded'
     assert set(routes) == expected - unseedable
-
-
-def test_skill_file_routes_require_owner_controls_and_have_no_sharing_allowance():
-    routes, admins = crossuser.targets()
-    expected = {
-        'GET /api/v1/skills/id/{id}/files',
-        'POST /api/v1/skills/id/{id}/files',
-        'PUT /api/v1/skills/id/{id}/files',
-        'GET /api/v1/skills/id/{id}/files/content',
-        'POST /api/v1/skills/id/{id}/files/move',
-        'POST /api/v1/skills/id/{id}/files/remove',
-    }
-    assert expected <= set(routes)
-    assert not expected & admins
-    assert not expected & crossuser._shared().keys()
-    assert not expected & crossuser.expected_refusals().keys()
-    for route in expected:
-        assert route in seeds.ordinary_targets()
-        path = route.split(' ', 1)[1]
-        assert seeds.parameter_for(path, 'id')['seeded_by'] == 'seed_skill_bundle'
 
 
 @pytest.mark.parametrize('path', ['/api/v1/chats/{id}/share', '/api/v1/chats/shared/{id}/access'])
@@ -897,42 +872,6 @@ def test_retired_product_routes_have_no_remaining_authorization_targets():
     assert not retired & (set(routes) | set(admins) | set(crossuser.expected_refusals()))
 
 
-def test_upload_body_targets_another_users_skill_with_no_exemption():
-    route = 'POST /api/v1/files/'
-    routes, admins = crossuser.targets()
-    assert route in routes and route not in admins
-    assert route not in crossuser.expected_refusals() and route not in crossuser._shared()
-    parameters = seeds.Resolved(fixtures={'skill_bundle': 'owners-private-skill'})
-    request = crossuser._benign(route, parameters, seeds.SPEC)
-    import json
-
-    metadata = json.loads(request['data']['metadata'])
-    assert metadata['skill_id'] == 'owners-private-skill'
-    assert metadata['skill_path'].endswith('.pdf')
-    assert request['params'] == {'process': 'false'}
-    result = crossuser.Authorization(plane.Seeding())
-    crossuser._check(
-        result,
-        route,
-        plane.Outcome(404, True, 'not found'),
-        plane.Outcome(200, True, '{"id":"new-file"}'),
-        (),
-        admin_only=False,
-        control=True,
-    )
-    assert result.controls[route] == 200 and not result.violations
-    crossuser._check(
-        result,
-        route,
-        plane.Outcome(200, True, '{"id":"other-file"}'),
-        plane.Outcome(200, True, '{"id":"new-file"}'),
-        (),
-        admin_only=False,
-        control=True,
-    )
-    assert result.violations
-
-
 @pytest.mark.parametrize('owner_status,stranger_status,leak', [(200, 403, False), (200, 200, True), (403, 403, True)])
 def test_platform_original_variant_is_in_addition_to_svg_control(monkeypatch, owner_status, stranger_status, leak):
     monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
@@ -960,61 +899,6 @@ def test_platform_original_variant_is_in_addition_to_svg_control(monkeypatch, ow
     )
     assert [call[2] for call in calls] == ['/api/v1/files/platform-file/content'] * 2
     assert bool(result.violations) is leak
-
-
-@pytest.mark.parametrize('status', [401, 403, 404])
-def test_skill_upload_requires_exact_concealment(status):
-    result = crossuser.Authorization(plane.Seeding())
-    crossuser._check(
-        result,
-        'POST /api/v1/files/',
-        plane.Outcome(status, True, 'refused'),
-        plane.Outcome(200, True, '{"id":"fictional-upload"}'),
-        (),
-        admin_only=False,
-        control=True,
-    )
-    assert bool(result.violations) is (status != 404)
-
-
-@pytest.mark.parametrize('mode', ['waive', 'drive'])
-def test_skill_refusal_keeps_404_while_the_owner_control_uses_an_available_upload(monkeypatch, mode):
-    import json
-    from open_webui.utils.upload_guard import sniff_content_type
-
-    monkeypatch.setenv('RUNTIME_SOEV_BACKED', mode)
-    route = 'POST /api/v1/files/'
-    parameters = seeds.Resolved(fixtures={'skill_bundle': 'fictional-disabled-skill_bundle'})
-    foreign = crossuser._benign(route, parameters, seeds.SPEC)
-    assert json.loads(foreign['data']['metadata'])['skill_id'] == 'fictional-disabled-skill_bundle'
-    owner = crossuser._owner_request(route, parameters, foreign)
-    if mode == 'drive':
-        assert 'data' not in owner
-        assert owner['params'] == {'process': 'false'}
-        assert sniff_content_type(owner['files'][0][1][1].encode()).startswith('image/')
-    else:
-        assert owner == foreign
-    result = crossuser.Authorization(plane.Seeding())
-    crossuser._check(
-        result,
-        route,
-        plane.Outcome(404, True, 'not found'),
-        plane.Outcome(200, True, '{"id":"fictional-upload"}'),
-        (),
-        admin_only=False,
-        control=True,
-    )
-    assert result.controls[route] == 200 and not result.violations
-    crossuser._check(
-        result,
-        route,
-        plane.Outcome(403, True, 'Feature unavailable'),
-        plane.Outcome(200, True, '{"id":"fictional-upload"}'),
-        (),
-        admin_only=False,
-        control=True,
-    )
-    assert any('concealed as HTTP 404' in item['reason'] for item in result.violations)
 
 
 # [Gradient] ts-select-owui: discovery remains a caller-scoped cross-user target.

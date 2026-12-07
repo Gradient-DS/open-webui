@@ -291,15 +291,9 @@ the workspace list's `pinModelHandler`. Why: upstream's only pin surface is the
 model selector, which lists no assistants — without this there is no way to
 pin an assistant from the simple editor.
 
-Files: `src/lib/components/workspace/Models/SimpleModelEditor.svelte` (~65–81,
-~320–330). Commit `1f61ab3b0`. Visible only where the simple builder is used,
-which is gated by `FEATURE_SIMPLE_ASSISTANT_BUILDER`
-(`backend/open_webui/config.py:2894`, default `False`; Helm
-`featureSimpleAssistantBuilder`). Note the flag is **off by default**: although
-`isFeatureEnabled()` treats an *absent* key as enabled, `main.py` always emits
-`feature_simple_assistant_builder` in the authenticated config, so the absent-key
-default never applies to this feature. The editor additionally yields to the
-advanced editor when `?advanced` is present in the URL.
+Files: `src/lib/components/workspace/Models/SimpleModelEditor.svelte` (sidebar pin handler). Commit `1f61ab3b0`. The simple editor is the only
+workspace assistant editor; admin Settings > Models retains the full model editor
+for base-model rows.
 
 ## Model profiles, hosting, and pinning
 
@@ -495,3 +489,37 @@ soev-docs `local-secrets.md`. `docker-compose.secrets.yaml` is an opt-in overlay
 that passes those variables into the container. `.env.example` gains a header
 comment only. No runtime code changes: `env.py` already loads `.env` without
 override, so `op run`'s variables win.
+
+## Assistants replace standalone skills
+
+Assistants use `workspace/Models/SimpleModelEditor.svelte` without advanced settings.
+Each assistant may choose a default model (`meta.defaultModelId`), applied only when a
+new chat starts with it or it is activated in an empty chat; a model in the URL, a
+loaded chat or the user's own pick wins (`assistantDefaultModelBlocked`).
+
+The standalone skill model, router, Svelte screens, middleware and builtin tool are
+upstream code. They remain for upstream merges, unreachable through the permanent
+`'skills': False` definition in `backend/open_webui/utils/features.py` (also refused
+by `feature_enabled`, so product configuration cannot turn it back on). Its value
+also feeds authenticated frontend config. The router is not mounted, existing
+workspace links/menu/selector gates hide it, skill URLs redirect to `/workspace`,
+and middleware and builtin tools use the same definition. Chat requests do not
+send standalone skill ids. There is no deployment switch.
+
+The fork's standalone skill files model/router, upload retention
+(`soev/skill_uploads.py`, `soev/skill_storage.py`), tree editor, bundle
+import/export, agent selection and feature settings are deleted. The earlier scoped
+skill-file JWT refusal remains in session authentication so previously issued
+tokens cannot become ordinary sessions. The skill routes are listed as retired in
+`security/attack-surface.toml`.
+
+Migration `b7e19d4a6c82` deletes standalone skills and their grants, removes
+`meta.skillIds` from every model and drops `skill_file`. The upstream `skill`
+table remains empty. Downgrade recreates only the empty junction structure. The
+File rows and stored bytes behind former skill files are left alone: they stay
+their uploader's files.
+
+Assistant skill folders (files on the assistant, `.skill` import/export, sending
+the folder to the workspace sandbox) arrive with the workspace port: on this line
+a plain upload relays documents to the platform, so those files need their own
+retention path first.

@@ -29,8 +29,7 @@ export type Feature =
 	| 'input_menu'
 	| 'temporary_chat'
 	| 'builtin_tools'
-	| 'browser_code_execution'
-	| 'simple_assistant_builder';
+	| 'browser_code_execution';
 
 /**
  * Check if a feature is enabled globally.

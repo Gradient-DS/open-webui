@@ -263,13 +263,7 @@ openWebui:
     featureModelMeters: "True"
     featureKnowledge: "True"
     featurePrompts: "True"
-    featureSkills: "False"
-    # Soev skill-bundles: simple skills (files only) and full execution.
-    # Both off by default; staging sets them "True" for the execution rollout.
-    featureSkillFiles: "False"
-    enableSkillExecution: "False"
     featureReferenceChats: "True"
-    featureSimpleAssistantBuilder: "False"
     featureInputMenu: "True"
     featureTemporaryChat: "True"
     featureTerminalServers: "False"

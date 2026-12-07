@@ -440,7 +440,6 @@ type Config = {
 		enable_v2_threads?: boolean;
 		feature_chat_controls_sections?: string[];
 		feature_skills?: boolean;
-		feature_skill_files?: boolean;
 		feature_builtin_tools?: boolean;
 		feature_strict_data_separation?: boolean;
 		feature_tool_servers?: boolean;

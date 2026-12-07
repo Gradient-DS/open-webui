@@ -41,7 +41,6 @@ DEV_PUBLIC_ROUTES = {
 
 def authentication_dependencies():
     from open_webui.routers.scim import get_scim_auth
-    from open_webui.routers.skill_files import get_skill_file_content
     from open_webui.utils.auth import get_admin_user, get_current_user, get_verified_user
 
     return {
@@ -49,7 +48,6 @@ def authentication_dependencies():
         get_admin_user,
         get_current_user,  # Real session authentication, also allows pending accounts.
         get_scim_auth,  # Configured SCIM service bearer.
-        get_skill_file_content,  # Handler authenticates a session or signed skill-scoped token and checks read grants.
     }
 
 
