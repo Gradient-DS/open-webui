@@ -10,6 +10,11 @@ _MESSAGES = {
     ),
     ('upload_declaration_invalid', None): ('Invalid upload declaration', 'Ongeldige uploadgegevens'),
     ('upload_rejected', None): ('Upload rejected', 'Upload geweigerd'),
+    ('collection_conflict', None): (
+        "Another assistant's files already use this assistant's id. Create the assistant again under another name.",
+        'De bestanden van een andere assistent gebruiken de id van deze assistent al. '
+        'Maak de assistent opnieuw aan onder een andere naam.',
+    ),
     ('file_not_found', 'upload:original'): ('Original unavailable', 'Origineel niet beschikbaar'),
     ('service_unavailable', 'oauth:person_discovery'): (
         'Sign-in is temporarily unavailable. Please try again.',

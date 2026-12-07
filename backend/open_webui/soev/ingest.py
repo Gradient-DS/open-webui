@@ -20,6 +20,7 @@ from open_webui.utils.content_types import content_type_for
 
 ATTACHMENTS_PREFIX = 'owui-attachments-'
 ASSISTANT_PREFIX = 'owui-assistant-'
+ASSISTANT_SKILLS_PREFIX = 'owui-assistant-skills-'
 FOLDER_PREFIX = 'owui-folder-'
 ATTACHMENTS_TAG = 'chat-attachments'
 UPLOAD_CHUNK_BYTES = 64 * 1024
@@ -78,14 +79,24 @@ def is_attachments_collection(key: str) -> bool:
     return key.startswith(ATTACHMENTS_PREFIX)
 
 
+def _assistant_key(prefix: str, model_id: str) -> str:
+    # A model id may run to 256 characters, a collection key to 128: a longer one goes by its digest.
+    key = prefix + model_id
+    return key if len(key) <= 128 else prefix + hashlib.sha256(model_id.encode()).hexdigest()
+
+
 def assistant_collection_key(model_id: str) -> str:
-    """[Claude] The collection holding an assistant's own files (`soev/assistant_files.py`). A model id may run to
-    256 characters, a collection key to 128: a longer one goes by its digest."""
-    key = ASSISTANT_PREFIX + model_id
-    return key if len(key) <= 128 else ASSISTANT_PREFIX + hashlib.sha256(model_id.encode()).hexdigest()
+    """[Claude] The collection holding an assistant's own files (`soev/assistant_files.py`)."""
+    return _assistant_key(ASSISTANT_PREFIX, model_id)
+
+
+def assistant_skills_collection_key(model_id: str) -> str:
+    """[Gradient] The store-only collection holding an assistant's skill folder (`soev/assistant_skills.py`)."""
+    return _assistant_key(ASSISTANT_SKILLS_PREFIX, model_id)
 
 
 def is_assistant_collection(key: str) -> bool:
+    """Either of an assistant's collections: its files or its skill folder (the skills prefix extends this one)."""
     return key.startswith(ASSISTANT_PREFIX)
 
 

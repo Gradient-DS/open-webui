@@ -1,12 +1,15 @@
-"""[Claude] An assistant's own files, in a collection everyone who may use the assistant reads.
+"""[Claude] An assistant's own collections, which everyone who may use the assistant reads.
 
-The collection is `owui-assistant-<model id>`, owned by the assistant's owner, with the readers and writers of the
-assistant's access grants (projected like a knowledge base's). It is kept in step with the assistant: saving it
-ingests its files that are not there yet and republishes its access, deleting it deletes the collection. A turn reads
-the files there as the user, so a shared assistant's files reach every user it is shared with.
+Its files live in `owui-assistant-<model id>`, its skill folder in the store-only `owui-assistant-skills-<model id>`
+(`soev/assistant_skills.py`). Both are owned by the assistant's owner, with the readers and writers of the
+assistant's access grants (projected like a knowledge base's), and kept in step with the assistant: saving it
+republishes their access, narrowing it narrows them before the change commits, deleting it deletes them. A turn reads
+them as the user, so a shared assistant's files and skills reach every user it is shared with.
 """
 
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -18,8 +21,6 @@ from open_webui.soev.client import SoevApiError, SoevClient
 from open_webui.soev.principal_refs import collection_access, person_ref
 
 log = logging.getLogger(__name__)
-
-ASSISTANT_TAG = 'assistant-files'
 
 
 def file_ids(meta: dict | None) -> list[str]:
@@ -54,39 +55,100 @@ def _path(key: str) -> str:
     return '/v1/collections/' + quote(key, safe='')
 
 
-async def ensure_collection(model: ModelModel, client: SoevClient) -> str:
+@dataclass(frozen=True)
+class AssistantCollection:
+    """One of an assistant's two collections. `kept` names the documents a planned assistant keeps, so narrowing
+    deletes the others and the whole collection once nothing is kept; None leaves the documents to their own routes
+    and deletes the collection only with the assistant."""
+
+    key: Callable[[str], str]
+    name: str
+    tag: str
+    # Fixed at creation; also what tells the two apart, since `owui-assistant-skills-x` is a valid files key of an
+    # assistant called `skills-x`.
+    chunking: str | None
+    kept: Callable[[object], set[str]] | None
+
+    def owns(self, collection: dict) -> bool:
+        return (collection.get('chunking') == 'none') == (self.chunking == 'none')
+
+
+FILES = AssistantCollection(
+    key=ingest.assistant_collection_key,
+    name='Assistant files',
+    tag='assistant-files',
+    chunking=None,
+    kept=lambda planned: set(file_ids(planned.meta.model_dump())),
+)
+SKILLS = AssistantCollection(
+    key=ingest.assistant_skills_collection_key,
+    name='Assistant skills',
+    tag='assistant-skills',
+    chunking='none',
+    kept=None,
+)
+
+
+async def ensure_collection(model: ModelModel, client: SoevClient, *, kind: AssistantCollection = FILES) -> str:
     """Create the assistant's collection, or republish its access when it exists. Its idempotency keys are fresh
     per call: a collection deleted with its assistant's last file is created again later under the same key."""
-    key = ingest.assistant_collection_key(model.id)
+    key = kind.key(model.id)
     owner = f'owui:user:{model.user_id}'
     body = await access(model, owner)
     try:
-        await client.get(_path(key), as_user=owner)
+        collection = await client.get(_path(key), as_user=owner)
     except SoevApiError as error:
         if error.status != 404:
             raise
         await client.send(
             'POST',
             '/v1/collections',
-            {'key': key, 'name': 'Assistant files', 'tags': [ASSISTANT_TAG], **body},
+            {
+                'key': key,
+                'name': kind.name,
+                'tags': [kind.tag],
+                **({'chunking': kind.chunking} if kind.chunking else {}),
+                **body,
+            },
             as_user=owner,
             idempotency_key=f'kb:{key}:{uuid4()}',
         )
         return key
+    if not kind.owns(collection):
+        raise SoevApiError(409, 'collection_conflict', 'The key belongs to another assistant collection')
     await client.send('PUT', _path(key) + '/access', body, as_user=owner, idempotency_key=f'{key}:access:{uuid4()}')
     return key
 
 
-async def _delete_collection(model_id: str, client: SoevClient) -> None:
-    """Delete the collection of an assistant that is gone or has no files left, as the owner the collection
-    names."""
-    key = ingest.assistant_collection_key(model_id)
-    collection = await existing(model_id, client=client)
-    if collection is None:
-        return
+async def existing(
+    model_id: str, *, client: SoevClient | None = None, kind: AssistantCollection = FILES
+) -> dict | None:
+    """The assistant's collection read as the requester, or None when there is none (or the key holds the other
+    kind, which belongs to another assistant)."""
+    client = client if client is not None else identity.build_client()
+    try:
+        collection = await client.get(_path(kind.key(model_id)), as_user=acting.requester_ref())
+    except SoevApiError as error:
+        if error.status == 404:
+            return None
+        raise
+    return collection if kind.owns(collection) else None
+
+
+async def _owned(collection: dict) -> None:
     requester = acting.requester_ref()
     if requester is None or collection['created_by'] != await person_ref(requester.removeprefix('owui:user:')):
         raise PermissionError('Assistant collection requires its owner request')
+
+
+async def _delete_collection(model_id: str, client: SoevClient, *, kind: AssistantCollection = FILES) -> None:
+    """Delete the collection of an assistant that is gone (or, for files, has none left), as the owner the
+    collection names."""
+    collection = await existing(model_id, client=client, kind=kind)
+    if collection is None:
+        return
+    await _owned(collection)
+    key = collection['key']
     await client.send(
         'DELETE',
         _path(key),
@@ -153,30 +215,19 @@ async def sync(model_id: str, *, client: SoevClient | None = None) -> bool:
     return waiting
 
 
-async def existing(model_id: str, *, client: SoevClient | None = None) -> dict | None:
-    """The assistant's collection read as the requester, or None when there is none."""
+async def narrow(
+    model_id: str, planned, *, client: SoevClient | None = None, kind: AssistantCollection = FILES
+) -> None:
+    """Before an owner's change commits: take away the readers, writers and documents `planned` no longer has, or
+    the whole collection when the assistant goes or keeps nothing. Never widens."""
     client = client if client is not None else identity.build_client()
-    try:
-        return await client.get(_path(ingest.assistant_collection_key(model_id)), as_user=acting.requester_ref())
-    except SoevApiError as error:
-        if error.status == 404:
-            return None
-        raise
-
-
-async def narrow(model_id: str, planned, *, client: SoevClient | None = None) -> None:
-    """Before an owner's change commits: take away the readers, writers and files `planned` no longer has, or the
-    whole collection when it holds no files. Never widens."""
-    client = client if client is not None else identity.build_client()
-    collection = await existing(model_id, client=client)
+    collection = await existing(model_id, client=client, kind=kind)
     if collection is None:
         return
-    requester = acting.requester_ref()
-    if requester is None or collection['created_by'] != await person_ref(requester.removeprefix('owui:user:')):
-        raise PermissionError('Assistant collection requires its owner request')
-    ids = set(file_ids(planned.meta.model_dump() if planned is not None else None))
-    if not ids:
-        await _delete_collection(model_id, client)
+    await _owned(collection)
+    kept = kind.kept(planned) if planned is not None and kind.kept is not None else None
+    if planned is None or kept == set():
+        await _delete_collection(model_id, client, kind=kind)
         return
     wanted = await access(planned, acting.requester_ref())
     body = {
@@ -193,8 +244,10 @@ async def narrow(model_id: str, planned, *, client: SoevClient | None = None) ->
             as_user=acting.requester_ref(),
             idempotency_key=f'{key}:access:{uuid4()}',
         )
+    if kept is None:
+        return
     documents = {d['source_id'] async for d in client.pages(_path(key) + '/documents', as_user=acting.requester_ref())}
-    for file_id in sorted(documents - ids):
+    for file_id in sorted(documents - kept):
         await delete_document(model_id, file_id, client=client)
 
 
