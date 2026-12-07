@@ -132,6 +132,12 @@
 	} from '$lib/apis/chats';
 	import { generateOpenAIChatCompletion } from '$lib/apis/chat';
 	import { generateThreadCompletion } from '$lib/apis/threadCompletion';
+	import { answerQuestion, AnswerRefused } from '$lib/apis/questions'; // [Claude] GRA-892
+	import {
+		TOOL_QUESTION,
+		waitingQuestion,
+		type AnswerToolQuestion
+	} from '$lib/utils/toolQuestions';
 	import { updateThreadReasoning, retainReasoningTiming } from '$lib/utils/threadReasoning';
 	import { threadAPI } from '$lib/apis/threads';
 	import { threadEditInput, threadRegenerationInput } from '$lib/utils/threadRegeneration';
@@ -918,6 +924,79 @@
 		}
 	};
 
+	// [Claude] GRA-892: a message's card answers the agent's question; the turn then streams on into that message,
+	// through the socket as a chat task, or (platform threads, temporary chats) in the answer's own response.
+	const answerToolQuestion: AnswerToolQuestion = async (messageId, question, approve) => {
+		const conversation = $chatId;
+		if (!conversation || !history.messages[messageId]) {
+			return {
+				ok: false,
+				message: $i18n.t('Your answer could not be sent. Try again.'),
+				ended: false
+			};
+		}
+		const v2 = $config?.features?.enable_v2_threads;
+		const controller = new AbortController();
+		let running = false;
+		const run = () => {
+			if (running || $chatId !== conversation || !history.messages[messageId]) return;
+			running = true;
+			history.messages[messageId].question = null;
+			history.messages[messageId].done = false;
+			history = history;
+			followStreamingResponse(messageId);
+		};
+		try {
+			const result = await answerQuestion(
+				localStorage.token,
+				v2 ? (threadPage?.thread_id ?? conversation) : conversation,
+				messageId,
+				{ answering: question.id, approve },
+				{
+					language: $i18n.language,
+					signal: controller.signal,
+					accepted: () => {
+						generationController = controller;
+						generating = true;
+						run();
+					},
+					chunk: async (data) => {
+						if ($chatId === conversation && history.messages[messageId])
+							await chatCompletionEventHandler(data, history.messages[messageId], conversation);
+					}
+				}
+			);
+			if (result.task_ids.length > 0) {
+				onToolCallResolved(result);
+				run();
+			}
+			return { ok: true };
+		} catch (error) {
+			if (error instanceof AnswerRefused) {
+				// Only this card goes: a question that replaced it meanwhile arrives on the socket.
+				const shown = history.messages[messageId]?.question as { id?: string } | null | undefined;
+				if (error.ended && $chatId === conversation && shown?.id === question.id) {
+					history.messages[messageId].question = null;
+					history = history;
+				}
+				return { ok: false, message: error.message, ended: error.ended };
+			}
+			if ((error as Error)?.name === 'AbortError') return { ok: true };
+			console.error(error);
+			return {
+				ok: false,
+				message: $i18n.t('Your answer could not be sent. Try again.'),
+				ended: false
+			};
+		} finally {
+			if (generationController === controller) {
+				generationController = null;
+				generating = false;
+			}
+		}
+	};
+	setContext(TOOL_QUESTION, answerToolQuestion);
+
 	let oldSelectedModelIds = [''];
 	$: if (!equal(selectedModelIds, oldSelectedModelIds)) {
 		onSelectedModelIdsChange();
@@ -1662,6 +1741,9 @@
 					chatFiles = withoutRemoved(chatFiles, removed);
 				} else if (type === 'action_required') {
 					message.action_required = data;
+				} else if (type === 'chat:message:question') {
+					// [Claude] GRA-892: the agent's question before a tool call that changes data, or none.
+					message.question = data?.question ?? null;
 				} else if (type === 'chat:message:tasks') {
 					chatTasks = data.tasks;
 				} else if (type === 'chat:message:embeds' || type === 'embeds') {
@@ -3232,7 +3314,9 @@
 		const lastMessage = history.currentId ? history.messages[history.currentId] : null;
 		if (
 			(lastMessage && lastMessage.role === 'assistant' && !lastMessage.done) ||
-			queue.some((m) => isAwaitingUpload(m.files))
+			queue.some((m) => isAwaitingUpload(m.files)) ||
+			// [Claude] A queued message waits until the agent's question is answered (decision 68).
+			waitingQuestion(history)
 		) {
 			return;
 		}
@@ -3868,6 +3952,11 @@
 
 		if (pendingOAuthTools.length > 0) {
 			toast.warning($i18n.t('Please connect all required integrations before sending a message'));
+			return;
+		}
+		// [Claude] GRA-892: while the agent's question waits, only its answer is accepted (decision 68).
+		if (waitingQuestion(history)) {
+			toast.warning($i18n.t('Answer the question above first: allow the action or not.'));
 			return;
 		}
 		if (userPrompt === '' && turnFiles.length === 0) {

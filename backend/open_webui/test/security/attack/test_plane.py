@@ -57,7 +57,7 @@ def test_body_shapes_and_union_container_precedence(fields, expected):
 
 def test_body_builder_can_plant_each_derived_field():
     fields = plane.writable_string_fields(seeds.SPEC)
-    assert (len(fields), sum(map(len, fields.values()))) == (87, 914)
+    assert (len(fields), sum(map(len, fields.values()))) == (88, 915)
     for names in fields.values():
         for name in names:
             assert plane._contains(plane._body_for([name], 'hostile'), name, 'hostile'), name
@@ -271,7 +271,7 @@ def test_order_reads_then_writes_then_deletes_then_destructive():
         'DELETE /a',
         destructive,
     ]
-    assert len(plane.operations()) == 295
+    assert len(plane.operations()) == 296
     assert set(plane.operations()[-len(seeds.DESTRUCTIVE) :]) == seeds.DESTRUCTIVE.keys()
 
 
@@ -960,7 +960,7 @@ def test_conversation_mark_read_is_driven_as_a_bodyless_write(monkeypatch):
 
 
 def test_fanout_queries_extend_existing_reads_without_adding_routes():
-    assert len(plane.operations()) == 295
+    assert len(plane.operations()) == 296
     for path, name in [
         ('/api/v1/chats/', 'include_sidebar'),
         ('/api/v1/chats/list', 'include_sidebar'),
@@ -975,7 +975,7 @@ def test_fanout_queries_extend_existing_reads_without_adding_routes():
 
 def test_changed_file_routes_keep_the_same_plane_and_no_exemption():
     routes = set(plane.operations())
-    assert len(routes) == 295
+    assert len(routes) == 296
     assert {
         'POST /api/v1/files/',
         'GET /api/v1/files/{id}/content',
@@ -992,8 +992,27 @@ def test_changed_file_routes_keep_the_same_plane_and_no_exemption():
 
 def test_original_recovery_and_edit_refusal_do_not_remove_operations():
     routes = set(plane.operations())
-    assert len(routes) == 295
+    assert len(routes) == 296
     assert {
         'POST /api/v1/files/{id}/data/content/update',
         'GET /api/v1/files/{id}/content',
     } <= routes
+
+
+def test_question_answer_is_driven_as_a_no_in_private_mode(monkeypatch):
+    """[Claude] GRA-892: the sweep's answer is a no to the seeded message, so no call can run."""
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    path = '/api/v1/chats/{id}/messages/{message_id}/answer'
+    route = f'POST {path}'
+    assert route in seeds.ordinary_targets() and route not in seeds.DESTRUCTIVE
+    assert route in seeds.SOEV_BACKED
+    client = fake_client()
+    spec = {'paths': {path: {'post': seeds.SPEC['paths'][path]['post']}}, 'components': seeds.SPEC['components']}
+    (field,) = [item for item in seeds.SURFACE['field'] if item['route'] == route]
+    parameters = seeds.Resolved(fields={route: {'json': field['json']}})
+    parameters.update({(path, 'id'): 'owned-chat', (path, 'message_id'): 'owned-message'})
+    outcomes = plane.drive_every_route(client, parameters, spec=spec)
+    method, target = client.request.call_args.args
+    assert (method, target) == ('POST', '/api/v1/chats/owned-chat/messages/owned-message/answer')
+    assert client.request.call_args.kwargs['json'] == {'answering': 'root:1', 'approve': False}
+    assert outcomes[route].entered

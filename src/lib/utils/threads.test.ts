@@ -220,6 +220,23 @@ describe('projection history', () => {
 		expect(result.statusHistory).toEqual([{ action: 'search', done: true }]);
 	});
 
+	it('keeps the question a waiting thread shows on its newest assistant message', () => {
+		const question = {
+			id: 'root:4',
+			call: { id: 'c2', name: 'my_cal_add_event', arguments: { title: 'Dentist' } },
+			source: null,
+			server: null,
+			tool: 'my_cal_add_event',
+			description: ''
+		};
+		const projected = page([2, 3]);
+		projected.messages[0].content = { role: 'assistant', text: '', question };
+		projected.messages[1].content = { role: 'tool', call_id: 'c1' };
+		const messages = Object.values(buildThreadHistory(projected, []).messages);
+		expect(messages).toHaveLength(1);
+		expect(messages[0].question).toEqual(question);
+	});
+
 	it('does not serialize unsupported content or accept duplicate positions', () => {
 		expect(() =>
 			buildThreadHistory({ ...page([]), messages: [{ ...message(1), content: [] }] }, [])

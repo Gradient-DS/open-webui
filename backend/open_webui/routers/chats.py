@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from open_webui.soev.chat_routes import DarkChatRoute
+from open_webui.soev.question_routes import refresh_questions
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.events import EVENTS, publish_event
 from open_webui.internal.db import get_async_session
@@ -1287,6 +1288,8 @@ async def get_chat_by_id(
             await get_response_streams_by_chat_id(request.app.state.redis, id),
         )
         data['context_usage'] = await get_chat_context_usage(chat)
+        # [Claude] A question card shows only while its thread still waits on it (GRA-892).
+        data['chat'] = await refresh_questions(id, data['chat'], user.id, owner_id=chat.user_id)
         return data
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=ERROR_MESSAGES.NOT_FOUND)

@@ -25,6 +25,11 @@ def frame(kind: str, position: int, payload: dict[str, Any], *, stream: str = 'r
     }
 
 
+def _answer(value: Any) -> bool:
+    """Whether an input is an answer to an approval question: exactly a yes or a no."""
+    return isinstance(value, dict) and set(value) == {'approve'} and type(value['approve']) is bool
+
+
 def sse(kind: str, data: dict[str, Any]) -> bytes:
     position = f'id: {data["position"]}\n' if kind != 'status' and 'position' in data else ''
     return f'{position}event: {kind}\ndata: {json.dumps(data)}\n\n'.encode()
@@ -55,6 +60,8 @@ class FakeChatApi:
         self.tail_closes = False
         self.terminal_state = 'finished'
         self.next_thread = 0
+        # What soev-api adds to a turn's input before the agents host records it, such as `tool_sources`.
+        self.injected: dict[str, Any] = {}
 
     def handle(self, request: httpx.Request, body: dict | None, owner: tuple[str, str | None]) -> httpx.Response:
         self.requests.append(request)
@@ -187,6 +194,13 @@ class FakeChatApi:
         )
         if set(body) - allowed:
             return self.problem(400, 'unknown_field')
+        if 'answering' in body:
+            # An answer is exactly `{answering, input}` (GRA-889), and the agents host takes only a yes or a no.
+            if set(body) != {'answering', 'input'}:
+                return self.problem(400, 'unknown_field')
+            if not _answer(body['input']):
+                return self.problem(422, 'invalid_field')
+            return None
         turn = body.get('input')
         if (
             not isinstance(turn, dict)
@@ -219,32 +233,52 @@ class FakeChatApi:
         return None
 
     def _cancel(self, thread: dict, body: dict) -> httpx.Response:
-        inputs = [event['position'] for event in thread['events'] if event['type'] == 'input']
+        # An answer continues its turn: a cancel names the input that opened the turn, never the answer's.
+        inputs = [
+            event['position']
+            for event in thread['events']
+            if event['type'] == 'input' and not _answer(event['payload'].get('payload'))
+        ]
+        if 'input' not in body and thread['state'] in {'running', 'waiting'}:
+            inputs = [None]
         if not inputs or body.get('input') != inputs[-1] or thread['state'] not in {'running', 'waiting'}:
             return self.problem(409, 'thread_active')
         thread['events'].append(frame('cancelled', len(thread['events']) + 1, {}))
         thread['state'] = 'cancelled'
+        thread['pending'] = []
         return httpx.Response(200, json=self._view(thread))
 
     def _run(self, request: httpx.Request, body: dict, thread: dict, *, opening: bool = False) -> httpx.Response:
         if refused := self._refusal(body, opening=opening):
             return refused
+        # While a question waits, only its answer is accepted (decision 68); an answer names a waiting question.
+        if thread['state'] == 'waiting' and 'answering' not in body:
+            return self.problem(409, 'thread_active', 'a request waits for an answer that names it')
+        if 'answering' in body and body['answering'] not in [request['id'] for request in thread.get('pending', [])]:
+            return self.problem(422, 'invalid_field', f'the request {body["answering"]!r} is not waiting')
         recorded = [('opened', thread['events'][0])] if opening else []
-        event = frame('input', len(thread['events']) + 1, {'payload': body['input']})
+        turn_input = body['input'] if 'answering' in body else {**body['input'], **self.injected}
+        event = frame('input', len(thread['events']) + 1, {'payload': turn_input})
         thread['events'].append(event)
         recorded.append(('input', event))
-        answer = f'Answer: {body["input"]["text"]}'
+        answer = f'Answer: {body["input"]["text"]}' if 'text' in body['input'] else 'Answered.'
         turn = self.turns.pop(0) if self.turns else [('model_output', {'content': answer})]
+        state = self.terminal_state
         for scripted, payload in turn:
             # [Claude] `kind@stream` records an event in a subagent's stream.
             kind, _, stream = scripted.partition('@')
-            if kind in {'delta', 'reasoning_delta', 'citation', 'error'}:
+            if kind == 'state':
+                # The state the run leaves the thread in, for this turn alone.
+                state = payload['state']
+            elif kind in {'delta', 'reasoning_delta', 'citation', 'error'}:
                 recorded.append((kind, payload))
             else:
                 event = frame(kind, len(thread['events']) + 1, payload, stream=stream or 'root')
                 thread['events'].append(event)
                 recorded.append((kind, event))
-        thread['state'] = self.terminal_state
+        thread['state'] = state
+        asked = [event for kind, event in recorded if kind == 'request']
+        thread['pending'] = asked[-1:] if state == 'waiting' else []
         return self._response(request, thread, recorded, opening=opening)
 
     def _response(
@@ -269,7 +303,7 @@ class FakeChatApi:
 
     @staticmethod
     def _status(thread: dict) -> dict:
-        return {'state': thread['state'], 'pending': [], 'position': len(thread['events'])}
+        return {'state': thread['state'], 'pending': thread.get('pending', []), 'position': len(thread['events'])}
 
     def _view(self, thread: dict) -> dict:
         return {'thread_id': thread['thread_id'], 'status': self._status(thread), 'events': thread['events']}

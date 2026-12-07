@@ -424,3 +424,10 @@ reason = "soev/thread_routes.py proxies the owner-only conversation version list
 id = "GET /api/v1/tool-sources"
 backed_by = "soev-solutions"
 reason = "Backed by soev-solutions; security tested there. routers/tool_sources.py forwards as the verified caller and uses the meetings discovery capability and configuration boundary. The sealed stack has no soev-solutions service; anonymous refusal is checked live. Private drive mode exercises the caller-scoped list, including a valid empty list."
+
+
+# [Claude] GRA-892: driven with the real platform in private mode.
+[[waived]]
+id = "POST /api/v1/chats/{id}/messages/{message_id}/answer"
+backed_by = "soev-solutions"
+reason = "Backed by soev-solutions; security tested there. soev/question_routes.py sends the caller's yes or no to the question the message's soev-api thread waits on, as the verified caller, and needs the agent route (AGENT_API_ENABLED); without it the route is 404. The sealed stack has no soev-solutions service; anonymous refusal is checked live. Private drive mode answers no against the seeded chat message, whose thread waits on no question (409 question_closed), and refuses another person's answer."

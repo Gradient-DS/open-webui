@@ -446,3 +446,13 @@ def test_personal_server_list_uses_the_platform_mode_boundary(monkeypatch, mode)
     assert route in seeds.SOEV_BACKED
     assert seeds.route_waived(route) is (mode == 'waive')
     assert (route in seeds.ordinary_targets()) is (mode == 'drive')
+
+
+# [Claude] GRA-892: the answer reaches soev-api only; private mode drives it, public CI waives it.
+@pytest.mark.parametrize('mode', ['waive', 'drive'])
+def test_question_answer_uses_the_platform_mode_boundary(monkeypatch, mode):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', mode)
+    route = 'POST /api/v1/chats/{id}/messages/{message_id}/answer'
+    assert route in seeds.SOEV_BACKED
+    assert seeds.route_waived(route) is (mode == 'waive')
+    assert (route in seeds.ordinary_targets()) is (mode == 'drive')

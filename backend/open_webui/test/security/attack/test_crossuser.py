@@ -1023,3 +1023,31 @@ def test_personal_server_list_has_an_owner_control_and_no_sharing_exception(monk
         result, route, owner, owner, ['owner-private-marker'], admin_only=False, control=False, subject_scoped=True
     )
     assert any('seeded owner marker' in item['reason'] for item in result.violations)
+
+
+# [Claude] GRA-892: only the chat's owner answers the agent's question; another person's answer is refused.
+def test_question_answer_has_an_owner_control_and_no_sharing_exception(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    route = 'POST /api/v1/chats/{id}/messages/{message_id}/answer'
+    routes, admins = crossuser.targets()
+    assert route in routes and route not in admins
+    assert route not in crossuser._shared()
+    assert crossuser._owner_key(route.split(' ', 1)[1], seeds.SURFACE) == 'user'
+    declared = crossuser.expected_refusals()[route]
+    assert (declared['status'], declared['detail']) == (409, 'question_closed')
+    result = crossuser.Authorization(plane.Seeding())
+    owner = plane.Outcome(409, True, '{"error": {"code": "question_closed", "question": "ended"}}')
+    stranger = plane.Outcome(404, True, '{"error": {"code": "not_found", "question": "open"}}')
+    crossuser._check(result, route, stranger, owner, [], admin_only=False, control=True)
+    assert result.controls[route] == 409 and not result.violations
+    assert crossuser.refused_as_expected(declared, 409, result.control_bodies[route])
+    accepted = plane.Outcome(200, True, '{"status": true, "task_ids": ["fictional-task"]}')
+    crossuser._check(result, route, accepted, owner, [], admin_only=False, control=True)
+    assert any('accepted a write' in item['reason'] for item in result.violations)
+
+
+def test_question_answer_is_waived_without_the_platform(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'waive')
+    route = 'POST /api/v1/chats/{id}/messages/{message_id}/answer'
+    assert route not in crossuser.expected_refusals()
+    assert seeds.route_waived(route)

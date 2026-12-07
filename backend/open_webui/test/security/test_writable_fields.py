@@ -10,7 +10,7 @@ from openapi_surface import query_parameters, writable_string_fields
 
 REPO = Path(__file__).resolve().parents[4]
 WAIVERS = REPO / 'security/derivation-coverage.toml'
-# The product exposes 292 five-method operations and 295 across all HTTP methods.
+# The product exposes 293 five-method operations and 296 across all HTTP methods.
 # Derive all methods; GET/HEAD/OPTIONS bodies are deliberately excluded from string writes.
 FIVE_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
 OPENAPI_METHODS = FIVE_METHODS | {'head', 'options', 'trace'}
@@ -31,8 +31,8 @@ def surface():
 def test_operation_scope(surface):
     operations, _, _ = surface
     five_method_routes = [route for route in operations if route.split(' ', 1)[0].lower() in FIVE_METHODS]
-    assert (len(five_method_routes), len(operations)) == (292, 295), (
-        f'Expected 292 five-method operations / 295 total including HEAD and OPTIONS; '
+    assert (len(five_method_routes), len(operations)) == (293, 296), (
+        f'Expected 293 five-method operations / 296 total including HEAD and OPTIONS; '
         f'measured {len(five_method_routes)} / {len(operations)}.'
     )
 
@@ -94,8 +94,8 @@ def test_derived_counts(surface):
     operations, fields, queries = surface
     body_counts = (sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values())))
     query_counts = (sum(bool(names) for names in queries.values()), sum(map(len, queries.values())))
-    assert body_counts == (87, 914), (
-        f'Expected 87 routes / 914 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
+    assert body_counts == (88, 915), (
+        f'Expected 88 routes / 915 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
     )
     # TaskTurnRequest validates language; message_id only feeds the retry hash.
     for task in ('auto', 'emoji', 'follow_up', 'moa', 'queries', 'tags', 'title'):
@@ -269,3 +269,15 @@ def test_tool_sources_only_accept_the_agent_query(surface):
     assert not fields.get(route)
     assert queries[route] == ['agent']
     assert operations[route]['security'] == [{'HTTPBearer': []}]
+
+
+def test_a_question_answer_writes_only_the_question_id(surface):
+    """[Claude] GRA-892: the answer names the question it answers; its yes or no is a boolean, nothing else is sent."""
+    operations, fields, queries = surface
+    route = 'POST /api/v1/chats/{id}/messages/{message_id}/answer'
+    assert fields[route] == ['answering']
+    assert not queries.get(route)
+    assert [(parameter['in'], parameter['name']) for parameter in operations[route]['parameters']] == [
+        ('path', 'id'),
+        ('path', 'message_id'),
+    ]

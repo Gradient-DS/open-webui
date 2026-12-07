@@ -1297,3 +1297,13 @@ def test_tool_source_discovery_is_required_in_private_drive(monkeypatch):
     assert route in seeds.SURFACE['required_drive_routes']
     entry = next(item for item in seeds.SURFACE['field'] if item['route'] == route)
     assert entry['backed_by'] == 'soev-solutions'
+
+
+# [Claude] GRA-892: the answer names the owner's seeded chat and message, and the sweep answers no.
+def test_question_answer_uses_the_seeded_chat_message_and_answers_no():
+    path = '/api/v1/chats/{id}/messages/{message_id}/answer'
+    assert seeds.parameter_for(path, 'id')['key'] == 'chat'
+    assert seeds.parameter_for(path, 'message_id')['key'] == 'chat_message'
+    (field,) = [item for item in seeds.SURFACE['field'] if item['route'] == f'POST {path}']
+    assert field['json'] == {'answering': 'root:1', 'approve': False}
+    assert field['backed_by'] == 'soev-solutions'
