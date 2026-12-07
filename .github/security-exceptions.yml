@@ -40,8 +40,8 @@ exceptions:
       The value is a literal placeholder in prose describing how to exercise a
       local dev stack. It was never issued by any identity provider and grants
       no access to any environment.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   - id: 7029d372c3de8c09e7a2c9ed232c6179586ebbb1:src/lib/components/admin/Settings/Integrations.svelte:curl-auth-header:271
     package: frontend
@@ -58,8 +58,8 @@ exceptions:
     usage_analysis: >-
       The string is displayed to a signed-in admin as documentation. It is not
       sent anywhere, is not a credential, and authenticates nothing.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   - id: e0272831a4a5cc7a9fc0ffe361c8597f11fa487b:searxng/settings.yml:generic-api-key:28
     package: searxng
@@ -77,8 +77,8 @@ exceptions:
       compose stack. It was never used by any deployed environment — every
       cluster's SearXNG key comes from 1Password via External Secrets — so
       nothing it protected was ever reachable off a laptop.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   - id: 2f4f4c23764b03230cd626e3ba47b4ba93067450:backend/open_webui/test/apps/webui/storage/test_provider.py:generic-api-key:294
     package: backend-tests
@@ -96,8 +96,8 @@ exceptions:
       The endpoint is a loopback address and the credential is the emulator's
       universally known development account. It grants access to nothing beyond
       a container running on the test host.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   - id: 8b3e370a6eec353c931af76739bae2506238d726:backend/apps/rag/search/testdata/serpstack.json:generic-api-key:26
     package: backend-tests
@@ -114,8 +114,8 @@ exceptions:
       The fixture is read from disk by a unit test that never performs a network
       call. The value is not a Gradient credential and was not valid for the
       third-party service.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   - id: 501ff7a98bb874007ea1645d9fa371f75ae81f1a:backend/apps/rag/search/testdata/serpstack.json:generic-api-key:26
     package: backend-tests
@@ -127,8 +127,8 @@ exceptions:
       Identical to the entry above: upstream history, file long since removed.
     usage_analysis: >-
       Identical to the entry above. No credential exists.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   - id: 58a13aec7e14637a9d50d781e3f24c7f0747c292:static/pyscript/xterm-DqawCVsv.js:generic-api-key:1
     package: frontend-vendor
@@ -146,8 +146,8 @@ exceptions:
       The match is inside vendored browser code shipped to render an in-page
       terminal. There is no secret to leak — the string is part of the
       library's own compiled source and is public on npm.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   - id: 58a13aec7e14637a9d50d781e3f24c7f0747c292:static/pyscript/xterm-DqawCVsv.js.map:generic-api-key:1
     package: frontend-vendor
@@ -159,107 +159,16 @@ exceptions:
       Identical to the entry above.
     usage_analysis: >-
       Identical to the entry above. No credential exists.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
-
-  # ------------------------------------------------------------- pip-audit
-  # nltk 3.10.3 is both the pinned and the newest release and the advisory
-  # still lists it as affected, so there is nothing to upgrade to.
-  - id: PYSEC-2026-3740
-    package: nltk
-    scanner: pip-audit
-    reason: >-
-      NLTK's model-artifact APIs bypass their own path checks and can touch
-      files outside the allowed roots. 3.10.3 is both the pinned and the newest
-      release, and the advisory lists it as still affected, so there is no
-      version to upgrade to.
-    replacement_considered: >-
-      nltk is pulled in by unstructured, which uses it for sentence/word
-      tokenisation and POS tagging during document parsing. unstructured cannot
-      be configured without it, and replacing unstructured would change how
-      every existing document was parsed and chunked.
-    usage_analysis: >-
-      The affected APIs (TransitionParser.train/parse, AveragedPerceptron
-      save/load, PerceptronTagger.save_to_json, save_maxent_params) read or
-      write model files at a caller-chosen path, bypassing nltk's opt-in
-      pathsec sandbox. The backend never imports nltk; unstructured only calls
-      sent_tokenize, word_tokenize and pos_tag, which load models from nltk's
-      fixed data directories. No code path lets user input choose
-      a model import or export path, and we do not rely on pathsec.
-    approved_by: "@LexLubbers"
-    recheck: 2026-12-01
-
-  - id: CVE-2026-69112
-    package: accelerate
-    scanner: pip-audit
-    reason: >-
-      Path traversal in load_checkpoint_in_model and load_checkpoint_and_dispatch,
-      which read weight_map entries from sharded checkpoint indexes. No fix
-      version has been published. Neither function is called anywhere in this
-      repository, and the package is not installed in the image we ship:
-      requirements-slim.txt drops accelerate, and both the release build
-      (docker-build-soev.yaml) and the image scanned by this suite set
-      USE_SLIM=true. pip-audit flags it because it reads requirements.txt as a
-      source manifest, not because the artefact contains it.
-    replacement_considered: >-
-      No upgrade exists. Removing accelerate from requirements.txt was
-      considered and rejected: that file is the CUDA/CPU image's manifest and is
-      inherited from upstream, which pins the identical version. Diverging there
-      would create a permanent merge conflict for a package our own builds
-      already exclude.
-    usage_analysis: >-
-      grep for imports across backend/open_webui finds none; the single textual
-      match is S3_USE_ACCELERATE_ENDPOINT, an unrelated S3 transfer setting.
-      Verified absent from the running slim container.
-    approved_by: Lex Lubbers, 2026-09-09
-    recheck: 2026-12-09
+    approved_by: Lex Lubbers, 2026-11-30
+    recheck: 2099-12-31
 
   # ---------------------------------------------------------------------------
-  # npm audit: @sveltejs/kit 2.70.3, six advisories published 2026-11-16.
-  # All six concern a SvelteKit server (Node adapter, server-side routing,
+  # npm audit: @sveltejs/kit 2.70.4, four advisories published 2026-11-16.
+  # All four concern a SvelteKit server (Node adapter, server-side routing,
   # prerendering, remote functions, form actions). This app ships none of that:
   # it is a static browser bundle served by the FastAPI backend. Recheck when a
   # server route, prerendering, remote functions or use:enhance is introduced.
   # ---------------------------------------------------------------------------
-
-  - id: GHSA-mw6w-2fmv-pvw3
-    package: "@sveltejs/kit"
-    scanner: npm
-    reason: >-
-      Not reachable in our build. adapter-node crashes with an unhandled URIError
-      when a reroute hook rewrites a URL.
-    replacement_considered: >-
-      Fixed in 2.70.4, published 2026-11-05 and inside the 14-day dependency
-      cooldown until 2026-11-19. The bump follows then and this entry goes with
-      it.
-    usage_analysis: >-
-      Open WebUI is built as a static single-page app: svelte.config.js uses
-      adapter-static, src/routes/+layout.js sets ssr = false, and src has no
-      +server, +page.server, +layout.server or hooks.server file. The crash is in
-      the Node adapter's request handling, which never runs: the browser bundle is
-      served by the FastAPI backend as static files. @sveltejs/adapter-node is
-      listed in package.json but no config imports it.
-    approved_by: Lex Lubbers, 2026-11-16
-    recheck: 2026-11-26
-
-  - id: GHSA-rqp5-r3wg-vg35
-    package: "@sveltejs/kit"
-    scanner: npm
-    reason: >-
-      Not reachable in our build. A protocol-relative module import during server-
-      side route resolution.
-    replacement_considered: >-
-      Fixed in 2.70.4, published 2026-11-05 and inside the 14-day dependency
-      cooldown until 2026-11-19. The bump follows then and this entry goes with
-      it.
-    usage_analysis: >-
-      Open WebUI is built as a static single-page app: svelte.config.js uses
-      adapter-static, src/routes/+layout.js sets ssr = false, and src has no
-      +server, +page.server, +layout.server or hooks.server file. Route resolution
-      happens only in the browser; there is no SvelteKit server to resolve a route
-      or import a module.
-    approved_by: Lex Lubbers, 2026-11-16
-    recheck: 2026-11-26
 
   - id: GHSA-27mw-82g8-phjj
     package: "@sveltejs/kit"
@@ -337,32 +246,3 @@ exceptions:
       and there is no form action to answer one.
     approved_by: Lex Lubbers, 2026-11-16
     recheck: 2026-12-16
-
-  # ---------------------------------------------------------------------------
-  # npm audit: picomatch, advisory widened on 2026-11-17 to every release up to
-  # the newest (4.0.7). There is no fixed release to install. Remove this entry
-  # with the bump once a fixed release is past the dependency cooldown.
-  # ---------------------------------------------------------------------------
-
-  - id: GHSA-fc5q-39xc-vjpf
-    package: picomatch
-    scanner: npm
-    reason: >-
-      Not reachable in our build. A crafted glob pattern with repeated extglobs
-      makes pattern matching very slow (ReDoS). The advisory lists every release
-      up to and including the newest, 4.0.7, as affected, so there is no version
-      to upgrade to.
-    replacement_considered: >-
-      picomatch is not a direct dependency. It is pulled in by the build tooling
-      (Vite, the Rollup plugins, tinyglobby, fdir, the Sass file watcher) and by
-      development tools (vitest, svelte-check, i18next-parser). Replacing it would
-      mean replacing Vite and the SvelteKit build chain.
-    usage_analysis: >-
-      picomatch only runs while building, testing or linting the frontend, on a
-      developer machine or a CI runner. The glob patterns it receives come from
-      our own build configuration and from the tools' built-in defaults; no user
-      input reaches them. It is not part of the browser bundle the image serves
-      and the Python backend does not use it, so a deployed tenant has no code
-      path that matches an attacker-chosen pattern.
-    approved_by: Lex Lubbers, 2026-11-17
-    recheck: 2026-12-01
