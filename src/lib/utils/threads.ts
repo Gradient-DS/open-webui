@@ -149,6 +149,8 @@ export const buildThreadHistory = (
 					];
 			}
 			if (fields.model) previous.model = fields.model;
+			// [Claude] GRA-892: the question the thread waits on, shown on the newest assistant message.
+			if (fields.question !== undefined) previous.question = fields.question;
 			previous.done = previous.done && view.finished;
 			previous.position = view.position;
 			previous.version = view.version;
@@ -168,7 +170,7 @@ export const buildThreadHistory = (
 			positions: [view.position],
 			version: view.version
 		};
-		for (const key of ['output', 'files', 'reasoning', 'model', 'notices']) {
+		for (const key of ['output', 'files', 'reasoning', 'model', 'notices', 'question']) {
 			if (fields[key] !== undefined) message[key] = fields[key];
 		}
 		if (Array.isArray(shown.sources) && shown.sources.length) message.sources = shown.sources;

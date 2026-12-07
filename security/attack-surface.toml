@@ -1736,3 +1736,18 @@ route = "GET /api/v1/tool-sources"
 params = {}
 backed_by = "soev-solutions"
 description = "Caller-scoped discovery of consented external connections for the deployment picker agent. A valid empty data list is a successful owner control; another caller must never receive the owner's private connection markers. Agent query validation prevents path injection. No body or caller-selected identity."
+
+
+# [Claude] GRA-892: the answer to the agent's question before a tool call that changes data.
+[[field]]
+route = "POST /api/v1/chats/{id}/messages/{message_id}/answer"
+json = { "answering" = "root:1", "approve" = false }
+backed_by = "soev-solutions"
+description = "soev/question_routes.py sends exactly {answering, input: {approve}} to the soev-api thread the message's turn runs in, as the verified caller. The sweep answers no, so no call can run. A saved chat must be the caller's own and the message an assistant message (else the same 404 before soev-api); under platform threads soev-api's thread read decides, and another person's thread is a concealed 404. A strict body: no other field, approve a boolean, answering a stream:seq id."
+
+[[control]]
+runtime_soev_backed = "drive"
+route = "POST /api/v1/chats/{id}/messages/{message_id}/answer"
+status = 409
+detail = "question_closed"
+reason = "The seeded chat message's thread waits on no question, so the owner's answer is refused before anything reaches the agents host (utils/agent_v2.py AgentTurn.waiting_on reads the thread's status first). An owner positive control needs a seed whose turn ends on an approval question (an MCP server with a tool not labelled read-only, consented and chosen, and a turn that calls it); GRA-894 adds it and then drops this declaration."

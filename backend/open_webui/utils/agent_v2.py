@@ -39,6 +39,7 @@ from open_webui.soev import (
     live_documents,
     model_catalog,
     threads,
+    tool_questions,
 )
 from open_webui.soev.chat_paths import Organizations
 from open_webui.soev.client import ChatEvent, SoevApiError, SoevClient
@@ -186,6 +187,14 @@ _NAMED = {'open_document': ('Opening document: {{title}}', 'Opened document: {{t
 # [Claude] A tool OWUI has no label for still shows its name, but reads as finished once it is.
 _UNKNOWN = ('Running {{tool}}…', 'Ran {{tool}}', 'Could not run {{tool}}')
 _PHASES = ('running', 'done', 'failed')
+# [Claude] The line of a call the agent asked about (GRA-892) while it is not running, done or failed: the question
+# waits, the user said no, the turn stopped before an answer, or the call was sent and no answer arrived.
+_ASKED = {
+    'waiting': 'Waiting for your answer: {{tool}}',
+    'declined': 'You declined {{tool}}',
+    'stopped': 'Stopped before {{tool}} ran',
+    'unknown': 'Outcome unknown: {{tool}}',
+}
 
 
 def _web_items(elements: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -1203,6 +1212,10 @@ _ERRORS = {
         'service_unavailable': 'The agent service is unavailable. Please try again.',
         'failed': 'The agent stopped because a step failed.',
         'interrupted': 'The agent turn was interrupted and needs recovery.',
+        'question_waiting': 'Answer the question above first: allow the action or not.',
+        'question_closed': (
+            'This question is no longer open. Nothing was run. Send your message again if you still want it.'
+        ),
         '': 'The agent request failed.',
     },
     'nl': {
@@ -1212,9 +1225,66 @@ _ERRORS = {
         'service_unavailable': 'De assistent is niet beschikbaar. Probeer het opnieuw.',
         'failed': 'De assistent is gestopt omdat een stap mislukte.',
         'interrupted': 'Het antwoord van de assistent is onderbroken en moet worden hersteld.',
+        'question_waiting': 'Beantwoord eerst de vraag hierboven: sta de actie toe of niet.',
+        'question_closed': (
+            'Deze vraag is niet meer open. Er is niets uitgevoerd. Stuur je bericht opnieuw als je het nog wilt.'
+        ),
         '': 'Het verzoek aan de assistent is mislukt.',
     },
 }
+
+# [Claude] Why an answer to the agent's question (GRA-892) was not sent. `closed` and `changed` end the question
+# (the card goes); the others leave it waiting, to be answered again.
+_ANSWER_REFUSALS = {
+    'en': {
+        'closed': _ERRORS['en']['question_closed'],
+        'changed': (
+            "This question ended because this chat's connections changed. Nothing was run. Send your message again."
+        ),
+        'unavailable': 'Your answer could not be sent. A connection of this chat may be unavailable; try again later.',
+        'sign_in': '{detail} Connect under External connections in the + menu, then answer the question again.',
+        '': 'Your answer could not be sent. Try again.',
+    },
+    'nl': {
+        'closed': _ERRORS['nl']['question_closed'],
+        'changed': (
+            'Deze vraag is beëindigd omdat de koppelingen van deze chat zijn gewijzigd. Er is niets uitgevoerd. '
+            'Stuur je bericht opnieuw.'
+        ),
+        'unavailable': (
+            'Je antwoord kon niet worden verstuurd. Een koppeling van deze chat is misschien niet beschikbaar; '
+            'probeer het later opnieuw.'
+        ),
+        'sign_in': (
+            'Log in bij {names} om de hulpmiddelen ervan te gebruiken. '
+            'Verbind onder Externe koppelingen in het + menu en beantwoord de vraag daarna opnieuw.'
+        ),
+        '': 'Je antwoord kon niet worden verstuurd. Probeer het opnieuw.',
+    },
+}
+
+
+def _answer_refusal(error: Exception, language: str | None) -> tuple[str, bool]:
+    """[Claude] What the user reads when their answer was not sent, and whether the question ended with it."""
+    dutch = (language or '').lower().startswith('nl')
+    texts = _ANSWER_REFUSALS['nl' if dutch else 'en']
+    if isinstance(error, threads.ThreadError) and error.state == 'question_closed':
+        return texts['closed'], True
+    if not isinstance(error, SoevApiError):
+        return texts[''], False
+    if error.status == 401 and error.code == 'credential_invalid':
+        return texts['closed'], True
+    if error.status == 409 and error.code == 'changed':
+        return texts['changed'], True
+    if error.status == 404:
+        return texts['unavailable'], False
+    if error.constraint == 'chat:tool_sources' and (match := _SIGN_IN.fullmatch(error.detail or '')):
+        names = match['names']
+        if dutch and match['whose'] == 'their':
+            head, _, last = names.rpartition(' and ')
+            names = f'{head} en {last}' if head else names
+        return texts['sign_in'].format(detail=error.detail, names=names), False
+    return texts[''], False
 
 
 def _http_status(code: str, upstream: int | None = None) -> int:
@@ -1526,6 +1596,20 @@ class AgentTurn:
         self.status: int | None = None
         # [Claude] Token counts summed over every model call of the turn, sent once as the stream's usage chunk.
         self.usage: dict[str, int] | None = None
+        # [Claude] GRA-892: the MCP tools the turn offered, by called name; the calls the agent asked about, by the
+        # request's seq; the call of each effect intent, by its seq; and the question this stream asked last and has
+        # not seen answered.
+        self.offered: dict[str, dict[str, Any]] = {}
+        self.asked: dict[int, dict[str, Any]] = {}
+        self.intents: dict[int, str] = {}
+        self.unanswered: dict[str, Any] | None = None
+        # [Claude] Answering a question: its card, and the position of the input that opened its turn, which a stop
+        # names (an answer continues that turn).
+        self.answering: dict[str, Any] | None = None
+        self.opening: int | None = None
+        # [Claude] A new message soev-api refused because it shows the thread's question as ended (decision 95) is
+        # sent once more after stopping the thread.
+        self.retried = False
 
     def fail(
         self, status: int, code: str, *, upstream: int | None = None, constraint: str | None = None
@@ -1987,21 +2071,46 @@ class AgentTurn:
                 async for event in stream:
                     yield event
         except SoevApiError as error:
-            if (
-                path == _ROOT
-                or self.input_position is not None
-                or error.status != 409
-                or error.code != 'thread_active'
-                or 'interrupted' not in error.detail
-            ):
+            if path == _ROOT or self.input_position is not None or error.status != 409:
                 raise
-            await self.resume()
+            if error.code == 'thread_active' and 'interrupted' in error.detail:
+                await self.resume()
+            elif not await self.unblocked():
+                raise
             stream = self.client.chat_stream(
                 path, body, as_user=self.as_user, thread_id=self.thread_id, after=self.position
             )
             async with aclosing(stream):
                 async for event in stream:
                     yield event
+
+    async def unblocked(self) -> bool:
+        """[Claude] Whether a new message the agents host refused with 409 may go once more (GRA-892).
+
+        While a question waits, only its answer is accepted (decision 68): the message is held back and the question
+        shown again. Where soev-api already ended that turn and shows the thread cancelled (decision 95), the agents
+        host still holds the question until the thread is stopped: stop it, and send the message once more."""
+        thread = await self.client.get(self.path(), as_user=self.as_user, cache=False)
+        status = thread.get('status') or {}
+        events = [event for event in thread.get('events') or [] if event.get('stream') == 'root']
+        opening = tool_questions.opening_input(events)
+        if status.get('state') == tool_questions.WAITING:
+            offered = tool_questions.offered_tools(((opening or {}).get('payload') or {}).get('payload'))
+            card = tool_questions.waiting_card(status, offered)
+            parent = self.metadata.get('parent_message_id')
+            if card is not None and parent:
+                await self.show_question(card, message_id=parent)
+            raise SoevApiError(409, 'question_waiting', 'A question waits for its answer')
+        if status.get('state') != 'cancelled' or self.retried:
+            return False
+        self.retried = True
+        stop = {'input': opening['position']} if opening else {}
+        try:
+            await self.client.chat_post(self.path('cancel'), stop, as_user=self.as_user)
+        except SoevApiError:
+            # Nothing the agents host waits on: the 409 had another cause, which the message's refusal names.
+            return False
+        return True
 
     async def render(self, event: ChatEvent) -> list[dict[str, Any]]:
         if event.event == 'connection':
@@ -2035,6 +2144,14 @@ class AgentTurn:
         if event.event == 'input' and event.data.get('stream') == 'root' and self.input_position is None:
             self.input_position = self.position
             await self.persist()
+        if event.event == 'input' and event.data.get('stream') == 'root':
+            # [Claude] soev-api gives the turn its chosen MCP servers' tools in the input it forwards.
+            value = payload.get('payload') if isinstance(payload, dict) else None
+            if isinstance(value, dict) and 'tool_sources' in value:
+                self.offered = tool_questions.offered_tools(value)
+        if event.data.get('stream') == 'root' and event.event in {'request', 'effect_intent', 'effect_result'}:
+            await self.asked_event(event.event, event.data, payload)
+            return []
         if event.event == 'reasoning_delta':
             await self.settle()
             self.partial_reasoning += event.data['text']
@@ -2067,6 +2184,60 @@ class AgentTurn:
         if event.event in {'status', 'error'}:
             return await self.finish(event)
         return []
+
+    async def asked_event(self, kind: str, frame: dict, payload: dict) -> None:
+        """[Claude] Follow a call the agent asks about before it runs (GRA-892): its question, then after a yes the
+        intent (the call is on its way) and the result. There is no `tool_output` for such a call."""
+        if kind == 'request':
+            if (call := tool_questions.asked_call(frame)) is not None:
+                self.asked[frame.get('seq', -1)] = call
+                self.unanswered = call
+            return
+        if kind == 'effect_intent':
+            if (call := self.asked.get(payload.get('request_seq'))) is None:
+                return
+            await self.settle()
+            self.intents[frame.get('seq', -1)] = call['id']
+            self.tool_calls += 1
+            if self.unanswered is call:
+                self.unanswered = None
+            self.running[call['id']] = (call['name'], call['arguments'])
+            await self.emit(
+                'status', {**self.tool_status(call['name'], call['arguments']), 'call_id': call['id'], 'done': False}
+            )
+            return
+        call_id = self.intents.get(payload.get('intent_seq'))
+        if call_id is None:
+            return
+        name, arguments = self.running.pop(call_id, None) or next(
+            ((call['name'], call['arguments']) for call in self.asked.values() if call['id'] == call_id), (call_id, {})
+        )
+        if payload.get('unknown') is True:
+            line = self.asked_line(name, arguments, 'unknown')
+        else:
+            line = self.asked_line(name, arguments, 'failed' if payload.get('error') is not None else 'done')
+        self.settling.append({**line, 'call_id': call_id, 'done': True})
+
+    def asked_line(self, name: str, arguments: dict, phase: str) -> dict[str, Any]:
+        """[Claude] The status line of a call the agent asked about, in `phase` (see `tool_questions.outcomes`)."""
+        if phase in _ASKED:
+            return {'action': name, 'description': _ASKED[phase], 'tool': name}
+        output = None if phase == 'running' else {'error': 'refused'} if phase == 'failed' else {}
+        return self.tool_status(name, arguments, output)
+
+    async def show_question(self, card: dict[str, Any] | None, *, message_id: str | None = None) -> None:
+        """[Claude] Show the question on the assistant message as a card, or take the card away (None), and keep it
+        with the message, so a reload shows it until its thread no longer waits on it."""
+        message_id = message_id or self.metadata.get('message_id')
+        if message_id != self.metadata.get('message_id'):
+            emitter = await get_event_emitter({**self.metadata, 'message_id': message_id}, update_db=False)
+        else:
+            emitter = self.emitter
+        if emitter:
+            await emitter({'type': 'chat:message:question', 'data': {'question': card}})
+        chat_id = self.metadata.get('chat_id')
+        if not threads.enabled() and chat_id and message_id and not is_temporary_chat_id(chat_id):
+            await Chats.upsert_message_to_chat_by_id_and_message_id(chat_id, message_id, {'question': card})
 
     async def model_output(self, payload: dict) -> list[dict[str, Any]]:
         await self.settle()
@@ -2133,10 +2304,21 @@ class AgentTurn:
         held = self.release()
         chunks: list[dict[str, Any]] = [_chunk({'content': held})] if held else []
         state = event.data.get('state')
-        if state not in _ENDED:
+        card = tool_questions.waiting_card(event.data, self.offered) if event.event == 'status' else None
+        if card is not None:
+            await self.ask(card)
+            await self.summarize()
+        elif state not in _ENDED:
             await self.emit('status', {'description': state or 'error', 'done': True})
         else:
             await self.summarize()
+        if card is None and self.unanswered is not None:
+            # [Claude] The turn ended on a question nobody answered (stopped, or ended by soev-api): nothing ran.
+            stopped = self.unanswered
+            await self.emit(
+                'status', {**self.asked_line(stopped['name'], {}, 'stopped'), 'call_id': stopped['id'], 'done': True}
+            )
+            self.unanswered = None
         language = self.metadata.get('user_language')
         if event.event == 'error':
             code, constraint = event.data.get('code', 'service_unavailable'), event.data.get('constraint')
@@ -2160,6 +2342,117 @@ class AgentTurn:
             chunks.append({'object': 'chat.completion.chunk', 'choices': [], 'usage': self.usage})
             self.usage = None
         return chunks
+
+    async def ask(self, card: dict[str, Any]) -> None:
+        """[Claude] The turn waits on the user's answer (GRA-892): the call it asks about shows as waiting, and the
+        question as a card on the message."""
+        call = card['call']
+        self.running.pop(call['id'], None)
+        self.unanswered = None
+        line = self.asked_line(call['name'], call['arguments'], 'waiting')
+        await self.emit('status', {**line, 'call_id': call['id'], 'done': True})
+        await self.show_question(card)
+
+    async def waiting_on(self, answering: str) -> dict[str, Any]:
+        """[Claude] The question this turn answers, as the message's thread still waits on it; refused with
+        `question_closed` when it no longer does. Reads the thread: its status, the input that opened the turn (a
+        stop names it, and it holds the turn's tools) and the sources already numbered on the message."""
+        self.thread_id = await self.answered_thread()
+        thread = await self.client.get(self.path(), as_user=self.as_user, cache=False)
+        status = thread.get('status') or {}
+        events = [event for event in thread.get('events') or [] if event.get('stream') == 'root']
+        opening = tool_questions.opening_input(events)
+        self.offered = tool_questions.offered_tools(((opening or {}).get('payload') or {}).get('payload'))
+        card = tool_questions.waiting_card(status, self.offered)
+        if card is None or card['id'] != answering:
+            # Answered or ended elsewhere: the message shows the question its thread waits on now, if any.
+            self.answering = card
+            raise threads.ThreadError(409, 'question_closed')
+        frame = next(frame for frame in status['pending'] if frame.get('id') == answering)
+        self.asked[frame.get('seq', -1)] = card['call']
+        self.answering, self.opening = card, opening['position'] if opening else None
+        self.position = status['position']
+        await self._seed_sources(thread.get('events') or [], self.position)
+        # Every source numbered so far was sent to this message by the stream that asked.
+        self.shown_sources.update(self.citations.sources)
+        return card
+
+    async def answered_thread(self) -> str:
+        """[Claude] The thread the message's turn runs in: its own bookmark, or the chat's platform thread."""
+        chat_id, message_id = self.metadata.get('chat_id') or '', self.metadata.get('message_id')
+        if threads.enabled():
+            if self.organizations is None:
+                raise threads.ThreadError(503, 'reconnect')
+            records = await self.organizations.list(self.metadata['user_id'])
+            record = next(
+                (
+                    record
+                    for record in records
+                    if chat_id in (record.id, record.thread_id) or chat_id in record.branch_thread_ids
+                ),
+                None,
+            )
+            # As ChatPaths.record: a thread shared with the caller has no local record; soev-api decides.
+            return record.thread_id if record is not None and chat_id == record.id else threads._identifier(chat_id)
+        if is_temporary_chat_id(chat_id):
+            bookmark = agent_threads.temporary_bookmark(chat_id, message_id)
+        else:
+            message = await Chats.get_message_by_id_and_message_id(chat_id, message_id)
+            bookmark = ((message or {}).get('meta') or {}).get('agent_v2')
+        if not isinstance(bookmark, dict) or not isinstance(bookmark.get('thread_id'), str):
+            raise threads.ThreadError(409, 'question_closed')
+        return bookmark['thread_id']
+
+    def accept(self) -> None:
+        """[Claude] soev-api took the answer: the turn runs on, and a stop now names the input that opened it."""
+        self.accepted = True
+        self.input_position = self.opening
+
+    async def answer(self, answering: str, approve: bool) -> AsyncIterator[dict[str, Any]]:
+        """[Claude] Send the user's yes or no to the question the message shows (GRA-892), exactly
+        `{answering, input: {approve}}`, and stream the turn on into the same message."""
+        try:
+            self.emitter = await get_event_emitter(self.metadata, update_db=not threads.enabled())
+            self.tool_statuses = await _tool_statuses(self.client)
+            card = await self.waiting_on(answering)
+            body = {'answering': answering, 'input': {'approve': approve}}
+            stream = self.client.chat_stream(
+                self.path('inputs'), body, as_user=self.as_user, thread_id=self.thread_id, after=self.position
+            )
+            async with aclosing(stream):
+                async for event in stream:
+                    if event.event == 'connection':
+                        if not self.accepted:
+                            self.accept()
+                            await self.show_question(None)
+                            if not approve:
+                                call = card['call']
+                                line = self.asked_line(call['name'], call['arguments'], 'declined')
+                                await self.emit('status', {**line, 'call_id': call['id'], 'done': True})
+                            yield _ACCEPTED
+                        continue
+                    for chunk in await self.render(event):
+                        yield chunk
+                    for chunk in await self.start_pending_tools():
+                        yield chunk
+        except (asyncio.CancelledError, GeneratorExit):
+            await self.cancel()
+            raise
+        except Exception as error:
+            await self.cancel()
+            if self.accepted:
+                yield self.failed(error)
+                return
+            chunk = self.failed(error)
+            message, ended = _answer_refusal(error, self.metadata.get('user_language'))
+            if isinstance(error, SoevApiError) and error.status == 401:
+                self.status = 401
+            chunk['error'].update(message=message, question='ended' if ended else 'open', status=self.status)
+            if ended:
+                # A question that replaced the answered one (asked after an answer from elsewhere) takes its place.
+                replacement = self.answering if self.answering and self.answering['id'] != answering else None
+                await self.show_question(replacement)
+            yield chunk
 
     async def summarize(self) -> None:
         """[Claude] Settle the tools called since the last summary into the v1 closing line, which the frontend keeps
@@ -2249,6 +2542,35 @@ async def call_agent_v2(
             'choices': [{'index': 0, 'message': message, 'finish_reason': 'stop'}],
             **({'usage': usage} if usage else {}),
         }
+
+    async def stream_body() -> AsyncIterator[str]:
+        async with aclosing(chunks):
+            for chunk in early:
+                yield f'data: {json.dumps(chunk)}\n\n'
+            async for chunk in chunks:
+                yield f'data: {json.dumps(chunk)}\n\n'
+        yield 'data: [DONE]\n\n'
+
+    return StreamingResponse(stream_body(), media_type='text/event-stream')
+
+
+async def answer_agent_v2(
+    metadata: dict[str, Any],
+    *,
+    answering: str,
+    approve: bool,
+    organizations: Organizations | None = None,
+) -> StreamingResponse | JSONResponse:
+    """[Claude] Answer the question an assistant message shows (GRA-892) and stream its turn on into that message.
+
+    A refusal before soev-api took the answer comes back as a JSON error with its HTTP status; its `question` says
+    whether the question is still `open` (answer again) or `ended` (the card goes)."""
+    user_ref = acting.requester_ref() or f'owui:user:{metadata["user_id"]}'
+    turn = AgentTurn(identity.build_client(), metadata, user_ref, organizations)
+    chunks = turn.answer(answering, approve)
+    early = await _opened(chunks)
+    if isinstance(early, dict):
+        return JSONResponse(early, status_code=turn.status or 502)
 
     async def stream_body() -> AsyncIterator[str]:
         async with aclosing(chunks):

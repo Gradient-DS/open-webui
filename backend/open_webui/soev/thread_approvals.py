@@ -1,4 +1,7 @@
-"""Tool approvals are retired on the platform until approval tools return."""
+"""Upstream's tool approvals stay retired on the platform.
+
+The agent's own question before a tool call that changes data is answered through `soev/question_routes.py`.
+"""
 
 from fastapi import Depends
 

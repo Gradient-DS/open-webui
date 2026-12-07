@@ -252,10 +252,12 @@ class ChatPaths:
 
     async def presentation(self, user_id: str, page: threads.ProjectionPage) -> threads.ProjectionPage:
         from open_webui.soev import acting, identity
-        from open_webui.soev.chat_presentation import needs_events, present_projection
+        from urllib.parse import quote
+
+        from open_webui.soev.chat_presentation import needs_events, present_projection, unanswered
         from open_webui.soev.client import SoevApiError
 
-        events = []
+        events, thread = [], None
         if needs_events(page):
             try:
                 client = identity.build_client()
@@ -266,9 +268,15 @@ class ChatPaths:
                     after=0,
                     through=max(m.position for m in page.messages),
                 )
+                # [Claude] A call without an output may wait on the user's yes or no (GRA-892): the thread's status
+                # says whether its question still waits, and its events what became of every call asked about.
+                if unanswered(events):
+                    thread = await client.get(
+                        f'/v1/chat/threads/{quote(page.thread_id, safe="")}', as_user=requester, cache=False
+                    )
             except SoevApiError:
                 logging.getLogger(__name__).warning('Thread presentation sources unavailable')
-        return await present_projection(page, events)
+        return await present_projection(page, events, thread)
 
     async def metadata(
         self, user_id: str, chat_id: str, changes: dict, *, tag_action: str = 'replace'

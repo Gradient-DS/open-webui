@@ -204,6 +204,27 @@
         "title": "AggregateChatStats",
         "type": "object"
       },
+      "AnswerForm": {
+        "additionalProperties": false,
+        "description": "The user's yes or no to the question an assistant message shows. Nothing else is sent to soev-api.",
+        "properties": {
+          "answering": {
+            "pattern": "^[A-Za-z0-9_.-]{1,128}:[0-9]{1,9}$",
+            "title": "Answering",
+            "type": "string"
+          },
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answering",
+          "approve"
+        ],
+        "title": "AnswerForm",
+        "type": "object"
+      },
       "ApiKey": {
         "properties": {
           "api_key": {
@@ -13759,6 +13780,70 @@
           }
         ],
         "summary": "Update Chat Message By Id",
+        "tags": [
+          "chats"
+        ]
+      }
+    },
+    "/api/v1/chats/{id}/messages/{message_id}/answer": {
+      "post": {
+        "operationId": "answer_question_api_v1_chats__id__messages__message_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Answer Question",
         "tags": [
           "chats"
         ]
