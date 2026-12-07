@@ -34,6 +34,7 @@ from open_webui.soev import (
     acting,
     agent_threads,
     assistant_files,
+    assistant_skills,
     identity,
     ingest,
     live_documents,
@@ -999,6 +1000,25 @@ def _tools(
     }
 
 
+# [Gradient] The platform installs at most this many skills into a turn's sandbox.
+MAX_SKILLS = 20
+
+
+async def _skills(turn: 'AgentTurn', tools: dict[str, dict[str, str]]) -> list[dict[str, str]]:
+    """[Gradient] The turn's `input.skills`: the assistant's skill folder, only while the sandbox is on for the turn
+    and the user may read the folder. The platform installs it before the first sandbox command and fails the turn
+    when it cannot."""
+    if tools['tools'].get(sandbox_files.SANDBOX_TOOL) != 'auto':
+        return []
+    # An assistant/LLM split turn runs the picked LLM as `model_id`; the assistant is `assistant_id`.
+    model_id = turn.metadata.get('assistant_id') or turn.metadata.get('model_id')
+    model = await Models.get_model_by_id(model_id) if model_id else None
+    if model is None or not model.base_model_id:
+        return []
+    skill = await assistant_skills.selection(model, client=turn.client, as_user=turn.as_user)
+    return [skill][:MAX_SKILLS] if skill is not None else []
+
+
 async def _sandbox_allowed() -> bool:
     """[Gradient] Whether the platform offers the agent's sandbox (`/v1/capabilities`); a person's use of it is
     the platform's decision at turn mint (`sandbox:use`), as for web search."""
@@ -1222,7 +1242,7 @@ def _error(
 ) -> dict[str, Any]:
     dutch = (language or '').lower().startswith('nl')
     message = _ERRORS['nl' if dutch else 'en'].get(code) or _ERRORS['nl' if dutch else 'en']['']
-    if code == 'invalid_field' and constraint is not None:
+    if constraint is not None and (code == 'invalid_field' or constraint in _FAILED_STEPS):
         message = _refusal(constraint, model=model, detail=detail, language=language) or message
     return {'error': {'code': code, 'message': message, **(diagnostics or {})}}
 
@@ -1282,6 +1302,14 @@ _REFUSALS = {
             'The agent could not use the selected external connections ({detail}). '
             'Change the selection and send your message again.'
         ),
+        'chat:skills_unavailable': (
+            'The skill files of this assistant are unavailable to you ({detail}). Turn off Workspace, or ask the '
+            "assistant's owner to check its sharing, and send your message again."
+        ),
+        'chat:skill_install_failed': (
+            'The skill files of this assistant could not be installed in the sandbox ({detail}). '
+            "Turn off Workspace, or ask the assistant's owner to fix its skill files, and send your message again."
+        ),
     },
     'nl': {
         'chat:model': 'De assistent kon model "{model}" niet gebruiken. Kies een ander model.',
@@ -1307,8 +1335,20 @@ _REFUSALS = {
             'De assistent kon de gekozen externe koppelingen niet gebruiken ({detail}). '
             'Pas de selectie aan en verstuur je bericht opnieuw.'
         ),
+        'chat:skills_unavailable': (
+            'De skillbestanden van deze assistent zijn niet voor jou beschikbaar ({detail}). Zet Werkruimte uit, of '
+            'vraag de eigenaar van de assistent het delen te controleren, en verstuur je bericht opnieuw.'
+        ),
+        'chat:skill_install_failed': (
+            'De skillbestanden van deze assistent konden niet in de sandbox worden geïnstalleerd ({detail}). Zet '
+            'Werkruimte uit, of vraag de eigenaar van de assistent de skillbestanden te herstellen, en verstuur je '
+            'bericht opnieuw.'
+        ),
     },
 }
+
+# [Gradient] A step that failed the running turn for a reason the user can act on, explained like a refusal.
+_FAILED_STEPS = frozenset({'chat:skill_install_failed'})
 
 # [Gradient] A message chose a personal MCP server the person is not signed in to (decision 55). soev-api's detail
 # is the English sentence to show, naming the servers; Dutch names them in its own sentence.
@@ -2516,6 +2556,7 @@ async def _sent(
         await _live_mail_allowed(),
         await _sandbox_allowed(),
     )
+    skills = await _skills(turn, tools)
     notes = attachments.pop('attachment_notes', []) + _skipped_notes(skipped)
     collection = {}
     references = any(entry.get('attached_by') or entry.get('source') for entry in metadata.get('files') or [])
@@ -2552,7 +2593,7 @@ async def _sent(
     selection = selected_tool_sources((metadata.get('features') or {}).get('tool_source_ids'))
     if selection:
         body['input']['tool_source_ids'] = selection
-    for key, value in (('images', images), ('texts', texts), ('chats', chats)):
+    for key, value in (('images', images), ('texts', texts), ('chats', chats), ('skills', skills)):
         if value:
             body['input'][key] = value
     if isinstance(model, str) and model:
