@@ -34,7 +34,7 @@ spec:
       initContainers:
         {{- if .Values.weaviate.enabled }}
         - name: wait-for-weaviate
-          image: busybox:1.36
+          image: {{ .Values.initImage | default "busybox:1.36" }}
           {{- with .Values.openWebui.securityContext }}
           securityContext:
             {{- toYaml . | nindent 12 }}
@@ -43,7 +43,7 @@ spec:
         {{- end }}
         {{- if .Values.redis.enabled }}
         - name: wait-for-redis
-          image: busybox:1.36
+          image: {{ .Values.initImage | default "busybox:1.36" }}
           {{- with .Values.openWebui.securityContext }}
           securityContext:
             {{- toYaml . | nindent 12 }}

@@ -788,6 +788,10 @@ postgres:
   user: openwebui
   # password is set via secrets
 
+# Image for the init containers that wait for Weaviate and Redis to be ready.
+# Set it to a registry path when the cluster may only pull from its own registry.
+initImage: busybox:1.36
+
 # -----------------------------------------------------------------------------
 # Weaviate (Vector Database)
 # -----------------------------------------------------------------------------
