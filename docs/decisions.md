@@ -1,8 +1,8 @@
 # Decisions
 
 Append-only log, one line each: `YYYY-MM-DD  decision  PR`. Newest on top.
-Scope-tag module-specific entries, e.g. `[connect]`. Cross-repo decisions go
-to `soev-docs/decisions.md`, not here.
+Scope-tag module-specific entries, e.g. `[connect]`. Cross-repo decisions are logged
+here too, in each repo they touch; the wiki pages in `soev-wiki-docs` show the current state.
 
 2026-10-23  [auth] OAuth callbacks and token exchange identify existing accounts only by stored provider/sub; an unknown subject with a registered email is refused, never attached, and the email-merge setting is removed  —
 2026-10-21  [soev] every model goes by its provider/model id (`zai-org/glm-5.3-flash`): the catalog name is the id, not soev-api's label, an admin's or migrated v1 base-model row never renames a catalog model, and the What's new tour announces new models by id  —
