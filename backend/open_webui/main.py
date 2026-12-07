@@ -170,6 +170,7 @@ from open_webui.models.users import Users
 from open_webui.routers import (
     agent_threads,
     analytics,
+    assistant_skill_files,  # [Gradient] An assistant's skill folder.
     audio,
     auths,
     automations,
@@ -945,6 +946,7 @@ app.include_router(notes.router, prefix='/api/v1/notes', tags=['notes'])
 
 
 app.include_router(models.router, prefix='/api/v1/models', tags=['models'])
+app.include_router(assistant_skill_files.router, prefix='/api/v1/models', tags=['models'])  # [Gradient]
 app.include_router(knowledge.router, prefix='/api/v1/knowledge', tags=['knowledge'])
 app.include_router(integrations.router, prefix='/api/v1/integrations', tags=['integrations'])
 app.include_router(prompts.router, prefix='/api/v1/prompts', tags=['prompts'])

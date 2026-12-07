@@ -319,6 +319,26 @@ backed_by = "soev-solutions"
 reason = "Backed by soev-solutions; security tested there. routers/cloud_sync.py proxies cloud connections, live grants and schedules to soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live."
 
 [[waived]]
+id = "DELETE /api/v1/models/id/{id}/skill-files"
+backed_by = "soev-solutions"
+reason = "Backed by soev-solutions; security tested there. routers/assistant_skill_files.py relays the assistant's skill folder, a store-only soev-api collection (soev/assistant_skills.py), as the requesting person; OWUI keeps no skill bytes and answers 503 without soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live; private drive mode requires the owner's hit and the intruder's refusal on the assistant_skill seed."
+
+[[waived]]
+id = "GET /api/v1/models/id/{id}/skill"
+backed_by = "soev-solutions"
+reason = "Backed by soev-solutions; security tested there. routers/assistant_skill_files.py relays the assistant's skill folder, a store-only soev-api collection (soev/assistant_skills.py), as the requesting person; OWUI keeps no skill bytes and answers 503 without soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live; private drive mode requires the owner's hit and the intruder's refusal on the assistant_skill seed."
+
+[[waived]]
+id = "GET /api/v1/models/id/{id}/skill-files"
+backed_by = "soev-solutions"
+reason = "Backed by soev-solutions; security tested there. routers/assistant_skill_files.py relays the assistant's skill folder, a store-only soev-api collection (soev/assistant_skills.py), as the requesting person; OWUI keeps no skill bytes and answers 503 without soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live; private drive mode requires the owner's hit and the intruder's refusal on the assistant_skill seed."
+
+[[waived]]
+id = "PUT /api/v1/models/id/{id}/skill-files"
+backed_by = "soev-solutions"
+reason = "Backed by soev-solutions; security tested there. routers/assistant_skill_files.py relays the assistant's skill folder, a store-only soev-api collection (soev/assistant_skills.py), as the requesting person; OWUI keeps no skill bytes and answers 503 without soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live; private drive mode requires the owner's hit and the intruder's refusal on the assistant_skill seed."
+
+[[waived]]
 id = "DELETE /api/v1/meetings/{meeting_id}"
 backed_by = "soev-solutions"
 reason = "Backed by soev-solutions; security tested there. routers/meetings.py stores meetings as soev-api chat threads and answers 503 without soev-api. Not driven: the sealed stack runs no soev-solutions service. Anonymous refusal is checked live."

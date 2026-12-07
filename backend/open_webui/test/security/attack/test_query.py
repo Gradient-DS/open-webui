@@ -25,7 +25,8 @@ def query_spec():
 
 def test_committed_query_surface():
     targets = query.query_targets()
-    assert (len(targets), sum(map(len, targets.values()))) == (34, 74)
+    assert (len(targets), sum(map(len, targets.values()))) == (35, 75)
+    assert targets['DELETE /api/v1/models/id/{id}/skill-files'] == ['path']
     assert targets['GET /api/v1/threads/{thread_id}/objects/{object_id}'] == ['name']
     assert targets['POST /api/v1/meetings/audio'] == ['continues', 'name', 'thread_id']
     assert targets['GET /api/v1/models/model/sharing'] == ['id']

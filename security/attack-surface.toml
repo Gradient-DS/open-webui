@@ -52,6 +52,10 @@ required_drive_routes = [
   "POST /api/v1/knowledge/{id}/file/move",
   "POST /api/v1/knowledge/{id}/file/remove",
   "POST /api/v1/knowledge/{id}/file/update",
+  "GET /api/v1/models/id/{id}/skill-files",
+  "PUT /api/v1/models/id/{id}/skill-files",
+  "DELETE /api/v1/models/id/{id}/skill-files",
+  "GET /api/v1/models/id/{id}/skill",
 ]
 
 # Caller-index 404s return 403 no_access without content; individual chat 404s stay unavailable.
@@ -398,6 +402,18 @@ unseedable = "utils/oauth.py registers login providers from environment configur
 
 [[parameter]]
 backed_by = "soev-solutions"
+key = "assistant_skill"
+name = "id"
+prefix = "/api/v1/models/id/{id}"
+description = "routers/assistant_skill_files.py: the ordinary caller's own assistant with Workspace on, so its save creates the store-only skill folder (soev/assistant_skills.py) with a generated SKILL.md. It has no access grants: the owner is the positive control on all four routes (writes are owner-only, reads need read access), and the admin and intruder are refused (403) on every one, including list and export."
+via = "POST /api/v1/models/create"
+body = { "id" = "fictional-skill-assistant-{token}", "name" = "Fictional skill assistant {token}", "base_model_id" = "{model}", "meta" = { "description" = "Fictional skill folder", "capabilities" = { "workspace" = true } }, "params" = { "system" = "Fictional instructions" } }
+extract = "id"
+depends_on = ["model"]
+actor = "user"
+
+[[parameter]]
+backed_by = "soev-solutions"
 key = "removable_knowledge"
 name = "id"
 prefix = "/api/v1/knowledge/{id}/file/remove"
@@ -703,6 +719,19 @@ v2 = { params = { name = "attack-{token}.wav", thread_id = "{meeting}" } }
 description = "A valid mono 16-bit PCM WAV with one silent frame at 16 kHz exercises the platform's owner-scoped audio upload. The thread_id query references the meeting fixture seeded by user; the positive control must use that owner, with admin and intruder kept as refusal probes."
 params = { name = "attack-{token}.wav" }
 body_base64 = "UklGRiYAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQIAAAAAAA=="
+
+[[field]]
+backed_by = "soev-solutions"
+route = "PUT /api/v1/models/id/{id}/skill-files"
+description = "Multipart: a path form field and the file part. Stores a fictional text file at a nested path in the owner's skill folder (one platform ingest job: declare, PUT the bytes, commit); the DELETE control removes it again."
+form = { path = "references/created.txt" }
+files = [{ field = "file", filename = "created.txt", content = "Fictional skill file {token}", content_type = "text/plain" }]
+
+[[field]]
+backed_by = "soev-solutions"
+route = "DELETE /api/v1/models/id/{id}/skill-files"
+description = "Removes the path the PUT owner control stores; a path the folder does not hold is a no-op, so later passes stay positive."
+params = { path = "references/created.txt" }
 
 [[field]]
 route = "GET /api/v1/models/model/sharing"

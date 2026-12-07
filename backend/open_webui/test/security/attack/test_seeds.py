@@ -68,6 +68,8 @@ def test_route_scoping_distinguishes_resources():
         ('/api/v1/chats/shared/{id}/access', 'shared_access'),
         ('/api/v1/chats/{id}/share', 'chat_share_access'),
         ('/api/v1/chats/{id}/clone/shared', 'shared_clone'),
+        ('/api/v1/models/id/{id}/skill-files', 'assistant_skill'),
+        ('/api/v1/models/id/{id}/skill', 'assistant_skill'),
     ]:
         assert seeds.parameter_for(path, 'id')['key'] == key
     with pytest.raises(KeyError, match='Unaccounted'):
@@ -929,6 +931,8 @@ LIVE_READS = [
     '/api/v1/chats/shared/{id}/access',
     '/api/v1/chats/{id}/share',
     '/api/v1/knowledge/{id}',
+    '/api/v1/models/id/{id}/skill-files',
+    '/api/v1/models/id/{id}/skill',
     '/api/v1/files/{id}',
     '/api/v1/files/{id}/content/{file_name}',
     '/api/v1/notes/{id}',
