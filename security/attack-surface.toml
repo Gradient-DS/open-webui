@@ -537,6 +537,16 @@ same_as = "meeting"
 
 [[parameter]]
 backed_by = "soev-solutions"
+key = "thread_object"
+name = "object_id"
+prefix = "/api/v1/threads/{thread_id}/objects/{object_id}"
+description = "soev/thread_objects.py relays soev-api's thread object download as the caller; soev-api serves only the owner of the thread, so another person and an admin get the concealed 404. The seed uploads a silent WAV into the caller-owned meeting thread (POST /api/v1/meetings/audio), stored as an object of that thread; its id names the object. thread_id resolves to the same meeting (platform_thread)."
+seeded_by = "seed_thread_object"
+depends_on = ["meeting"]
+actor = "user"
+
+[[parameter]]
+backed_by = "soev-solutions"
 key = "platform_thread_versions"
 name = "thread_id"
 prefix = "/api/v1/threads/{thread_id}/versions"

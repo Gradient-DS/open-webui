@@ -1165,6 +1165,13 @@ async def chat_completion(
 
         # Read before the fallback below can rebind model to a different one.
         model_capabilities = ((model.get('info') or {}).get('meta') or {}).get('capabilities') or {}
+        # [Gradient] The Workspace switch reaches the turn only for a model that can work in the sandbox; whether the
+        # platform offers one is checked where the turn's tools are built (utils/agent_v2.py).
+        form_data['features'] = {
+            **(form_data.get('features') or {}),
+            'workspace': (form_data.get('features') or {}).get('workspace') is True
+            and model_capabilities.get('workspace') is True,
+        }
 
         # Model params: global defaults as base, per-model overrides win
         default_model_params = copy.deepcopy(await Config.get('models.default_params', {}) or {})
@@ -2426,6 +2433,8 @@ async def get_app_config(request: Request):
                     'enable_live_documents': AGENT_API_ENABLED
                     and config.get('live_documents.enable')
                     and await capabilities.has(capabilities.LIVE_DOCUMENTS),
+                    # [Gradient] The platform offers the agent's sandbox; each person's use is decided per turn.
+                    'enable_sandbox': AGENT_API_ENABLED and await capabilities.has(capabilities.SANDBOX),
                     'feature_agent_api_enabled': AGENT_API_ENABLED,  # [Gradient]
                     'enable_welcome_message': config.get('ui.enable_welcome_message'),  # [Gradient]
                     'whats_new_models': WHATS_NEW_MODELS,  # [Gradient]

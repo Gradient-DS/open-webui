@@ -389,6 +389,11 @@ reason = "soev/thread_routes.py relays current cache authorization using only th
 # Keep every route in the passes. A successful handler entry invalidates its waiver.
 
 [[waived]]
+id = "GET /api/v1/threads/{thread_id}/objects/{object_id}"
+backed_by = "soev-solutions"
+reason = "soev/thread_objects.py relays soev-api's thread object download as the signed-in user and keeps no copy or lookup of its own; soev-api answers only the thread's owner. The sealed stack has no soev-api; test/soev/test_thread_objects.py covers the relay, the concealed 404 and the refusal of malformed ids and names before any platform call. Private drive downloads the meeting audio object the seed uploads into the caller-owned meeting thread."
+
+[[waived]]
 id = "GET /api/v1/threads/{thread_id}/versions"
 backed_by = "soev-solutions"
 reason = "soev/thread_routes.py proxies the owner-only conversation version list. The sealed stack has no soev-api; fake-platform tests verify the owner read, missing/reader 404, feature gate and private no-store headers. Private drive uses the existing owner thread fixture."

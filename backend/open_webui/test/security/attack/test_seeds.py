@@ -1104,6 +1104,17 @@ def test_conversation_routes_reuse_the_owner_thread_fixture(monkeypatch, suffix,
     assert f'{method} {path}' in seeds.ordinary_targets()
 
 
+def test_thread_object_download_seeds_an_object_of_the_owner_meeting(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    path = '/api/v1/threads/{thread_id}/objects/{object_id}'
+    thread = seeds.parameter_for(path, 'thread_id')
+    assert thread['key'] == 'platform_thread' and thread['same_as'] == 'meeting'
+    stored = seeds.parameter_for(path, 'object_id')
+    assert stored['key'] == 'thread_object' and stored['seeded_by'] == 'seed_thread_object'
+    assert stored['depends_on'] == ['meeting'] and stored['backed_by'] == 'soev-solutions'
+    assert f'GET {path}' in seeds.ordinary_targets() and f'GET {path}' not in seeds.DESTRUCTIVE
+
+
 def test_fanout_view_controls_use_the_new_queries_and_existing_owned_resources():
     fields = {entry['route']: entry for entry in seeds.SURFACE['field']}
     assert fields['GET /api/v1/chats/']['params'] == {'include_sidebar': True}

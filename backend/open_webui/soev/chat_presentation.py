@@ -1,6 +1,6 @@
 """Attach OWUI presentation data without changing the platform's message cursors."""
 
-from open_webui.soev import model_catalog
+from open_webui.soev import model_catalog, sandbox_files
 from open_webui.soev.threads import ProjectionPage
 from open_webui.utils.agent_v2 import AgentTurn
 
@@ -88,6 +88,8 @@ async def present_projection(page: ProjectionPage, events: list[dict]) -> Projec
             content['sources'] = sources
         if statuses := _statuses(content, turn, calls, outputs, message.finished):
             content['statusHistory'] = statuses
+        if files := _delivered(content, outputs, page.thread_id):
+            content['files'] = [*_objects(content.get('files')), *files]
         messages.append(message.model_copy(update={'content': content}))
     return page.model_copy(update={'messages': messages})
 
@@ -122,3 +124,13 @@ def _statuses(content: dict, turn: AgentTurn, calls: dict, outputs: dict, finish
         if not any(existing.get('call_id') == call['id'] for existing in statuses):
             statuses.append({**status, 'call_id': call['id'], 'done': output is not None})
     return statuses
+
+
+def _delivered(content: dict, outputs: dict, thread_id: str) -> list[dict]:
+    """[Gradient] The files the sandbox delivered in this message's tool calls, as the live turn attached them."""
+    files = []
+    for call in _objects(content.get('tool_calls')):
+        output = outputs.get(call.get('id')) if isinstance(call.get('id'), str) else None
+        if output is not None:
+            files += sandbox_files.delivered_files(output.get('elements') or [], thread_id)
+    return files

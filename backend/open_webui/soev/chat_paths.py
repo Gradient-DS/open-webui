@@ -39,6 +39,7 @@ class ComposerFeatures(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     web_search: bool | None = None
     document_writer: bool | None = None
+    workspace: bool | None = None  # [Gradient] the Workspace switch, stored with the chat
     image_generation: bool | None = None
     code_interpreter: bool | None = None
     live_documents: Literal['off', 'auto', 'required'] | None = None

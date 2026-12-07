@@ -10,7 +10,7 @@ from openapi_surface import query_parameters, writable_string_fields
 
 REPO = Path(__file__).resolve().parents[4]
 WAIVERS = REPO / 'security/derivation-coverage.toml'
-# The product exposes 287 five-method operations and 290 across all HTTP methods.
+# The product exposes 288 five-method operations and 291 across all HTTP methods.
 # Derive all methods; GET/HEAD/OPTIONS bodies are deliberately excluded from string writes.
 FIVE_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
 OPENAPI_METHODS = FIVE_METHODS | {'head', 'options', 'trace'}
@@ -31,8 +31,8 @@ def surface():
 def test_operation_scope(surface):
     operations, _, _ = surface
     five_method_routes = [route for route in operations if route.split(' ', 1)[0].lower() in FIVE_METHODS]
-    assert (len(five_method_routes), len(operations)) == (287, 290), (
-        f'Expected 287 five-method operations / 290 total including HEAD and OPTIONS; '
+    assert (len(five_method_routes), len(operations)) == (288, 291), (
+        f'Expected 288 five-method operations / 291 total including HEAD and OPTIONS; '
         f'measured {len(five_method_routes)} / {len(operations)}.'
     )
 
@@ -65,6 +65,21 @@ def test_conversation_read_has_no_client_selected_user_or_timestamp(surface):
     assert operations[route]['security'] == [{'HTTPBearer': []}]
 
 
+def test_thread_object_download_names_only_the_download_name(surface):
+    """The caller picks the thread and object to read (soev-api decides whether they may) and a display name;
+    nothing else, and no body."""
+    operations, fields, queries = surface
+    route = 'GET /api/v1/threads/{thread_id}/objects/{object_id}'
+    assert 'requestBody' not in operations[route] and not fields.get(route)
+    assert queries[route] == ['name']
+    assert [(p['in'], p['name']) for p in operations[route]['parameters']] == [
+        ('path', 'thread_id'),
+        ('path', 'object_id'),
+        ('query', 'name'),
+    ]
+    assert operations[route]['security'] == [{'HTTPBearer': []}]
+
+
 def test_derived_counts(surface):
     operations, fields, queries = surface
     body_counts = (sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values())))
@@ -84,8 +99,8 @@ def test_derived_counts(surface):
         'threads[].thread_id',
         'threads[].versions[]',
     ]
-    assert query_counts == (33, 73), (
-        f'Expected 33 routes / 73 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
+    assert query_counts == (34, 74), (
+        f'Expected 34 routes / 74 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
     )
 
 

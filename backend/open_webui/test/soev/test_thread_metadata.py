@@ -413,7 +413,7 @@ async def test_composer_features_persist_without_overwriting_other_preferences(d
             'preferences': {'tags': ['saved'], 'fallback': True},
         },
     )
-    features = {'web_search': False, 'document_writer': True, 'tool_ids': []}
+    features = {'web_search': False, 'document_writer': True, 'workspace': True, 'tool_ids': []}
     response = await dark_api.browser.post('/api/v1/chats/fictional-chat', json={'features': features})
     assert response.status_code == 200, response.text
     assert response.json()['preferences'] == {'tags': ['saved'], 'fallback': True, 'features': features}
@@ -421,7 +421,9 @@ async def test_composer_features_persist_without_overwriting_other_preferences(d
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('features', [{'web_search': 'false'}, {'history': {}}, {'tool_ids': [1]}])
+@pytest.mark.parametrize(
+    'features', [{'web_search': 'false'}, {'history': {}}, {'tool_ids': [1]}, {'workspace': 'true'}]
+)
 async def test_composer_preferences_reject_content_and_malformed_values(dark_api, features):
     response = await dark_api.browser.post('/api/v1/chats/fictional-chat', json={'features': features})
     assert response.status_code == 422

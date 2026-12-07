@@ -760,6 +760,33 @@ def test_conversation_routes_require_an_owner_control_without_stranger_allowance
     assert result.violations
 
 
+def test_thread_object_download_requires_an_owner_control_without_stranger_allowances(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    path = '/api/v1/threads/{thread_id}/objects/{object_id}'
+    route = f'GET {path}'
+    routes, admins = crossuser.targets()
+    assert route in routes and route not in admins
+    assert crossuser._owner_key(path, seeds.SURFACE) == 'user'
+    assert route in seeds.SOEV_BACKED
+    assert route in seeds.ordinary_targets() and route not in seeds.DESTRUCTIVE
+    assert route not in crossuser._shared() and route not in crossuser.expected_refusals()
+    assert route in source_operations()
+    result = crossuser.Authorization(plane.Seeding())
+    owner = plane.Outcome(200, True, 'RIFF fictional owner audio')
+    crossuser._check(
+        result,
+        route,
+        plane.Outcome(404, False, '{"state":"unavailable"}'),
+        owner,
+        ['fictional owner audio'],
+        admin_only=False,
+        control=True,
+    )
+    assert result.controls[route] == 200 and not result.violations
+    crossuser._check(result, route, owner, owner, ['fictional owner audio'], admin_only=False, control=True)
+    assert result.violations
+
+
 def test_conversation_mark_read_crossuser_probe_reaches_authorization_without_sending_a_body(monkeypatch):
     monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
     route = 'POST /api/v1/threads/{thread_id}/read'
