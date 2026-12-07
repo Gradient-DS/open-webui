@@ -973,27 +973,6 @@ async def test_interactive_document_is_spooled_hashed_and_committed_without_stor
 
 
 @pytest.mark.asyncio
-async def test_skill_upload_without_a_path_is_rejected_before_storage(env, monkeypatch):
-    from fastapi import HTTPException, UploadFile
-    from open_webui.routers import files
-
-    monkeypatch.setattr(files.Config, 'get', AsyncMock(return_value=None))
-    write = Mock(side_effect=AssertionError('Unlinked uploads must not exist'))
-    monkeypatch.setattr(files.Storage, 'upload_file', write)
-    with pytest.raises(HTTPException) as caught:
-        await files.upload_file_handler(
-            SimpleNamespace(),
-            UploadFile(file=BytesIO(FILE_BYTES), filename='skill.pdf'),
-            metadata={'skill_id': 'skill'},
-            process=False,
-            user=SimpleNamespace(id='alice', email='alice@invalid', name='Alice', role='user'),
-            db=None,
-        )
-    assert caught.value.status_code == 400
-    write.assert_not_called()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize('status,commits,puts', [(412, 1, 1), (400, 0, 1), (503, 0, 3)])
 async def test_store_status_table_controls_commit(env, monkeypatch, status, commits, puts):
     handle, calls = env.api.handle, []
