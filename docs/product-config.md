@@ -57,7 +57,8 @@ through console authority. No sweep turns product gates on by writing OWUI setti
 
 Standalone skills are retired (assistants replace them): `feature_enabled('skills')`
 is always false, whatever product configuration says, and the skill routes are not
-mounted. Previously issued scoped skill-file tokens are still refused as sessions.
+mounted. The platform retired `feature.skills`, `feature.skill_files` and
+`feature.simple_assistant_builder` too; they are pinned false under `disabled`. Previously issued scoped skill-file tokens are still refused as sessions.
 
 Dictation (`feature.voice` and `permissions.chat.stt`) and read-aloud
 (`feature.read_aloud` and `permissions.chat.tts`) are independent product features.
