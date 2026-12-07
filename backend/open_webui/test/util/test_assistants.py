@@ -114,15 +114,17 @@ def test_params_merge_llm_then_assistant_without_mutation():
     assert merged_model_info(None, assistant).params == assistant.params
 
 
-# [Gradient] Use the same assembled LLM capabilities as a plain turn, including catalog overrides.
-@pytest.mark.parametrize('llm_workspace', [None, False, True, 'true', 1])
+# [Gradient] Use the same assembled LLM capabilities as a plain turn; a catalog override never switches Workspace on.
+@pytest.mark.parametrize('agentic', [None, 'unknown', 'unsupported', 'supported'])
+@pytest.mark.parametrize('llm_workspace', [None, False, True])
 @pytest.mark.parametrize('assistant_workspace', [None, False, True, 'true', 1])
 @pytest.mark.parametrize('switched', [False, True])
-def test_the_workspace_switch_follows_the_llm_of_an_assistant(llm_workspace, assistant_workspace, switched):
+def test_the_workspace_switch_follows_the_llm_of_an_assistant(agentic, llm_workspace, assistant_workspace, switched):
     from open_webui.soev.model_catalog import apply_catalog, owui_model
     from open_webui.soev.sandbox_files import switched_on
 
-    base = owui_model({'id': 'catalog-llm', 'capabilities': {'vision': 'supported'}})
+    states = {'vision': 'supported'} if agentic is None else {'vision': 'supported', 'agentic': agentic}
+    base = owui_model({'id': 'catalog-llm', 'capabilities': states})
     llm = deepcopy(base)
     llm['info'] = row('catalog-llm', None, meta={'capabilities': {'workspace': llm_workspace}}).model_dump()
     apply_catalog([llm], [base])
@@ -131,7 +133,7 @@ def test_the_workspace_switch_follows_the_llm_of_an_assistant(llm_workspace, ass
     model = build_assistant_model(assistant, llm)
     result = switched_on({'workspace': switched, 'web_search': True}, model['info']['meta']['capabilities'])
     # The assistant's own choice is a chat's starting state, never a limit.
-    assert result == {'workspace': switched and llm_workspace is True, 'web_search': True}
+    assert result == {'workspace': switched and agentic == 'supported', 'web_search': True}
     assert (llm, assistant.model_dump()) == before
 
 

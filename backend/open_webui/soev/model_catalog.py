@@ -74,8 +74,12 @@ def owui_model(entry: dict) -> dict:
         'info': {
             'meta': {
                 'description': _description(description),
-                # Only `supported` counts; `unknown` stays off for the UI.
-                'capabilities': {'vision': capabilities.get('vision') == 'supported'},
+                # Only `supported` counts; `unknown` stays off for the UI. Workspace is the agent's sandbox, offered
+                # only on a model the platform marks `agentic` (`base_models` also needs the platform's sandbox).
+                'capabilities': {
+                    'vision': capabilities.get('vision') == 'supported',
+                    'workspace': capabilities.get('agentic') == 'supported',
+                },
                 OWNER: {
                     'description': description,
                     'vendor': entry.get('vendor'),
@@ -100,6 +104,9 @@ async def base_models() -> list[dict]:
     if models and not await capabilities.has(capabilities.IMAGES):
         for model in models:
             model['info']['meta']['capabilities']['vision'] = False
+    if models and not await capabilities.has(capabilities.SANDBOX):
+        for model in models:
+            model['info']['meta']['capabilities']['workspace'] = False
     return models
 
 
@@ -117,6 +124,7 @@ def apply_catalog(models: list[dict], base: list[dict], names: dict[str, str] | 
         meta = model.setdefault('info', {}).get('meta') or {}
         model['info']['meta'] = meta
         meta[OWNER] = copy.deepcopy(info['meta'][OWNER])
+        # The catalog's capabilities win: an override never switches vision or Workspace on.
         meta['capabilities'] = {**(meta.get('capabilities') or {}), **info['meta']['capabilities']}
         if not meta.get('description'):
             meta['description'] = info['meta']['description']
