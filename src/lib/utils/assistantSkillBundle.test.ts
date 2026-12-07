@@ -14,7 +14,7 @@ import {
 import { applyToggles, togglesFromMeta } from './assistantCapabilities';
 
 const features = {
-	enable_workspace: true,
+	enable_sandbox: true,
 	enable_web_search: true,
 	enable_image_generation: true,
 	enable_code_interpreter: true,
