@@ -1242,7 +1242,7 @@ def _error(
 ) -> dict[str, Any]:
     dutch = (language or '').lower().startswith('nl')
     message = _ERRORS['nl' if dutch else 'en'].get(code) or _ERRORS['nl' if dutch else 'en']['']
-    if constraint is not None and (code == 'invalid_field' or constraint in _FAILED_STEPS):
+    if constraint is not None and code in _REFUSAL_CODES:
         message = _refusal(constraint, model=model, detail=detail, language=language) or message
     return {'error': {'code': code, 'message': message, **(diagnostics or {})}}
 
@@ -1302,13 +1302,17 @@ _REFUSALS = {
             'The agent could not use the selected external connections ({detail}). '
             'Change the selection and send your message again.'
         ),
-        'chat:skills_unavailable': (
-            'The skill files of this assistant are unavailable to you ({detail}). Turn off Workspace, or ask the '
-            "assistant's owner to check its sharing, and send your message again."
+        'chat:skills': (
+            "The agent could not accept this assistant's skill files. "
+            'Turn off Workspace and send your message again, or ask the owner of the assistant to save it again.'
         ),
-        'chat:skill_install_failed': (
-            'The skill files of this assistant could not be installed in the sandbox ({detail}). '
-            "Turn off Workspace, or ask the assistant's owner to fix its skill files, and send your message again."
+        'skills:chunking': (
+            'The skill files of this assistant are stored in the wrong kind of collection. '
+            'Turn off Workspace and send your message again, and ask the owner of the assistant to report this.'
+        ),
+        'knowledge:chunking_none': (
+            'A selected knowledge base only stores files and cannot be searched. '
+            'Remove it from the chat and send your message again.'
         ),
     },
     'nl': {
@@ -1335,20 +1339,24 @@ _REFUSALS = {
             'De assistent kon de gekozen externe koppelingen niet gebruiken ({detail}). '
             'Pas de selectie aan en verstuur je bericht opnieuw.'
         ),
-        'chat:skills_unavailable': (
-            'De skillbestanden van deze assistent zijn niet voor jou beschikbaar ({detail}). Zet Werkruimte uit, of '
-            'vraag de eigenaar van de assistent het delen te controleren, en verstuur je bericht opnieuw.'
+        'chat:skills': (
+            'De assistent kon de skillbestanden van deze assistent niet accepteren. Zet Werkruimte uit en '
+            'verstuur je bericht opnieuw, of vraag de eigenaar van de assistent hem opnieuw op te slaan.'
         ),
-        'chat:skill_install_failed': (
-            'De skillbestanden van deze assistent konden niet in de sandbox worden geïnstalleerd ({detail}). Zet '
-            'Werkruimte uit, of vraag de eigenaar van de assistent de skillbestanden te herstellen, en verstuur je '
-            'bericht opnieuw.'
+        'skills:chunking': (
+            'De skillbestanden van deze assistent staan in het verkeerde soort verzameling. Zet Werkruimte uit en '
+            'verstuur je bericht opnieuw, en vraag de eigenaar van de assistent dit te melden.'
+        ),
+        'knowledge:chunking_none': (
+            'Een gekozen kennisbank bewaart alleen bestanden en is niet doorzoekbaar. '
+            'Haal hem uit de chat en verstuur je bericht opnieuw.'
         ),
     },
 }
 
-# [Gradient] A step that failed the running turn for a reason the user can act on, explained like a refusal.
-_FAILED_STEPS = frozenset({'chat:skill_install_failed'})
+# [Gradient] Refusal codes whose constraint names the reason: a malformed field, or a collection selected for what its
+# chunking cannot do (store-only skill folders versus searchable knowledge bases).
+_REFUSAL_CODES = frozenset({'invalid_field', 'chunking_mode_mismatch'})
 
 # [Gradient] A message chose a personal MCP server the person is not signed in to (decision 55). soev-api's detail
 # is the English sentence to show, naming the servers; Dutch names them in its own sentence.

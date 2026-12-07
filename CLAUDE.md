@@ -367,13 +367,15 @@ authenticated request. A turn sends them as
 owner's turn, a deleted one is
 noticed as the assistant's. Cutover tooling imports existing files into that same collection.
 An assistant's skill folder is a second, store-only collection, `owui-assistant-skills-<model id>` (`chunking:
-none`, `soev/assistant_skills.py`, the one module that calls the platform for it): one document per file, its path in
-the folder as source id, no bytes in OWUI. `assistant_files.py` creates, shares, narrows and deletes it with the
-assistant (`SKILLS`; chunking tells it from an assistant called `skills-x`'s files). SKILL.md is generated from the
-assistant on each owner or writer save; soev.json exists only in exports. `/models/id/{id}/skill-files` (PUT
-multipart) and `/models/id/{id}/skill` are owner-written, reader-read relays. A turn with the sandbox on sends the
-folder as `input.skills: [{key, name, description}]` when the user can read it; refusals are `chat:skills_unavailable`
-and `chat:skill_install_failed` in `_REFUSALS`.
+none`, `soev/assistant_skills.py`, the one module that calls the platform for it): one document per file, placed by
+its `path` and `filename`, with an opaque source id derived from that relative path (the platform takes no `/` in a
+source id); no bytes in OWUI. `assistant_files.py` creates, shares, narrows and deletes it with the assistant
+(`SKILLS`; chunking tells it from an assistant called `skills-x`'s files). SKILL.md is generated from the assistant on
+each owner or writer save, from the same values a turn sends; soev.json exists only in exports. `/models/id/{id}/
+skill-files` (PUT multipart) and `/models/id/{id}/skill` are owner-written, reader-read relays. A turn with the
+sandbox on sends the folder as `input.skills: [{key, name, description}]` when the user can read it; refusals
+`chat:skills`, `skills:chunking` and `knowledge:chunking_none` are in `_REFUSALS`. Store-only collections are hidden
+from KB lists.
 
 Sharing a folder shares its knowledge (`soev/folder_sharing.py`): everyone a folder (or a same-owner ancestor) is
 shared with gets a read grant on the local knowledge bases and notes in it that the folder owner owns, through

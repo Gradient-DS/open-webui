@@ -65,7 +65,7 @@ def skill_md(model) -> str:
     }
     return (
         '---\n'
-        + yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False)
+        + yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False, width=2**31 - 1)
         + '---\n'
         + (model.params.model_dump().get('system') or '')
     )

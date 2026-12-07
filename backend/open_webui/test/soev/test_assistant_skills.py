@@ -18,6 +18,7 @@ from open_webui.soev.client import SoevApiError
 from open_webui.utils import assistant_skill_bundles as bundles
 
 KEY = ingest.assistant_skills_collection_key('helper')
+SOURCE = assistant_skills.source_id
 OWNER = 'platform:user:00000000-0000-4000-8000-00000000b0b0'
 
 
@@ -106,6 +107,8 @@ class Platform:
             assert hashlib.sha256(job['body']).hexdigest() == document['sha256']
             self.documents[job['collection'], document['source_id']] = {
                 'source_id': document['source_id'],
+                'path': document.get('path'),
+                'filename': document['filename'],
                 'byte_size': document['size'],
                 'sha256': document['sha256'],
                 'body': job['body'],
@@ -170,6 +173,11 @@ def source(body: bytes) -> tuple[io.BytesIO, dict]:
     return io.BytesIO(body), {'size': len(body), 'sha256': hashlib.sha256(body).hexdigest()}
 
 
+def test_a_source_id_is_opaque_and_stable_per_path():
+    assert '/' not in SOURCE('scripts/run.py')
+    assert SOURCE('scripts/run.py') == SOURCE('scripts/run.py') != SOURCE('scripts/Run.py')
+
+
 @pytest.mark.parametrize('path', ['run.py', 'scripts/run.py', 'references/deep/notes.md', 'scripts/SKILL.md'])
 def test_a_relative_path_is_a_valid_skill_file_path(path):
     bundles.validate_path(path)
@@ -223,9 +231,10 @@ async def test_the_first_file_creates_a_store_only_folder_with_skill_md_then_sto
         }
     ]
     instructions, script = platform.declared
-    assert instructions['source_id'] == 'SKILL.md' and 'path' not in instructions
+    assert instructions['source_id'] == SOURCE('SKILL.md') and instructions['filename'] == 'SKILL.md'
+    assert 'path' not in instructions
     assert script == {
-        'source_id': 'scripts/run.py',
+        'source_id': SOURCE('scripts/run.py'),
         'filename': 'run.py',
         'title': 'scripts/run.py',
         'content_type': 'text/x-python',
@@ -263,24 +272,24 @@ async def test_a_replaced_file_keeps_one_document_and_a_deleted_one_is_gone(plat
     for text in (b'one', b'two'):
         body, declared = source(text)
         await assistant_skills.put_file(platform.state.model, 'notes.md', body, content_type=None, **declared)
-    assert platform.documents[KEY, 'notes.md']['body'] == b'two'
+    assert platform.documents[KEY, SOURCE('notes.md')]['body'] == b'two'
     await assistant_skills.delete_file(platform.state.model, 'notes.md')
     await assistant_skills.delete_file(platform.state.model, 'notes.md')
     assert await assistant_skills.files('helper') == []
-    assert (KEY, 'SKILL.md') in platform.documents
+    assert (KEY, SOURCE('SKILL.md')) in platform.documents
 
 
 @pytest.mark.asyncio
 async def test_a_save_rewrites_skill_md_only_when_the_assistant_changed_it(platform):
     await assistant_skills.sync('helper')
-    first = platform.documents[KEY, 'SKILL.md']['body']
+    first = platform.documents[KEY, SOURCE('SKILL.md')]['body']
     platform.declared.clear()
     await assistant_skills.sync('helper')
     assert platform.declared == []
     platform.state.model = platform.state.model.model_copy(update={'params': ModelParams(system='Read it once.')})
     await assistant_skills.sync('helper')
-    assert [document['source_id'] for document in platform.declared] == ['SKILL.md']
-    assert platform.documents[KEY, 'SKILL.md']['body'] != first
+    assert [document['filename'] for document in platform.declared] == ['SKILL.md']
+    assert platform.documents[KEY, SOURCE('SKILL.md')]['body'] != first
 
 
 @pytest.mark.asyncio
@@ -298,7 +307,7 @@ async def test_deleting_the_assistant_deletes_its_folder_and_narrowing_keeps_its
     await assistant_skills.put_file(platform.state.model, 'notes.md', body, content_type=None, **declared)
     planned = SimpleNamespace(id='helper', user_id='bob', meta=ModelMeta(), access_grants=[])
     await assistant_skills.narrow('helper', planned)
-    assert (KEY, 'notes.md') in platform.documents
+    assert (KEY, SOURCE('notes.md')) in platform.documents
     await assistant_skills.narrow('helper', None)
     assert KEY not in platform.collections
 
@@ -308,7 +317,7 @@ async def test_a_files_collection_under_the_same_key_is_never_taken_for_the_fold
     # An assistant called `skills-helper` owns `owui-assistant-skills-helper` as its files collection.
     assert ingest.assistant_collection_key('skills-helper') == KEY
     platform.collections[KEY] = {'key': KEY, 'chunking': 'auto', 'created_by': OWNER, 'principals': [], 'writers': []}
-    platform.documents[KEY, 'private.txt'] = {'source_id': 'private.txt', 'byte_size': 3, 'body': b'abc'}
+    platform.documents[KEY, 'private'] = {'source_id': 'private', 'filename': 'a.txt', 'byte_size': 3, 'body': b'abc'}
     assert await assistant_skills.files('helper') == []
     assert await assistant_skills.selection(platform.state.model, client=platform, as_user='owui:user:bob') is None
     await assistant_skills.narrow('helper', None)
@@ -331,7 +340,9 @@ async def test_the_export_is_the_assistant_now_and_every_file_read_as_the_reques
         assert json.loads(archive.read('soev.json'))['name'] == 'Contract Checker'
         assert archive.read('references/a.md') == b'invented reference'
     originals = [call for call in platform.calls if call[0] == 'ORIGINAL']
-    assert originals == [('ORIGINAL', f'/v1/collections/{KEY}/documents/references%2Fa.md/original', 'owui:user:bob')]
+    assert originals == [
+        ('ORIGINAL', f'/v1/collections/{KEY}/documents/{SOURCE("references/a.md")}/original', 'owui:user:bob')
+    ]
 
 
 @pytest.mark.asyncio

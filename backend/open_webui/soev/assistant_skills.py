@@ -1,7 +1,9 @@
 """[Gradient] An assistant's skill folder: a store-only collection on the platform, one document per file.
 
 The collection is `owui-assistant-skills-<model id>` (`chunking: none`), created, shared, narrowed and deleted with
-the assistant by `soev/assistant_files.py` (`SKILLS`). A file's source id is its path in the folder. SKILL.md is
+the assistant by `soev/assistant_files.py` (`SKILLS`). A file's place in the folder is its document's `path` (the
+folder part) and `filename`; its source id is an opaque digest of that relative path, since the platform takes no `/`
+in a source id and re-saving a path must replace the same document. SKILL.md is
 generated from the assistant and written here on each save, so the folder is complete on its own; soev.json exists
 only in an export. Open WebUI keeps none of the bytes. Every platform request the folder makes is in this module.
 """
@@ -54,8 +56,17 @@ def _collection(model_id: str) -> str:
     return '/v1/collections/' + quote(key(model_id), safe='')
 
 
-def _document(model_id: str, path: str) -> str:
-    return f'{_collection(model_id)}/documents/{quote(path, safe="")}'
+def source_id(path: str) -> str:
+    """The opaque, stable source id of the document at a folder-relative path."""
+    return 'skill-' + hashlib.sha256(path.encode()).hexdigest()
+
+
+def _relative(document: dict) -> str:
+    return posixpath.join(document.get('path') or '', document['filename'])
+
+
+def _document(model_id: str, document_id: str) -> str:
+    return f'{_collection(model_id)}/documents/{quote(document_id, safe="")}'
 
 
 def _workspace(model: ModelModel) -> bool:
@@ -90,7 +101,7 @@ async def _upload(
     """One file as one ingest job: declare, PUT the bytes to the write-once transfer URL, commit, wait."""
     as_user = acting.requester_ref()
     document = {
-        'source_id': path,
+        'source_id': source_id(path),
         'filename': posixpath.basename(path),
         'title': path,
         'content_type': content_type,
@@ -107,7 +118,7 @@ async def _upload(
         if response['status'] != 'AWAITING_UPLOAD':
             break
         uploads = response.get('uploads')
-        if not isinstance(uploads, list) or len(uploads) != 1 or uploads[0].get('source_id') != path:
+        if not isinstance(uploads, list) or len(uploads) != 1 or uploads[0].get('source_id') != document['source_id']:
             raise SoevApiError(502, 'upload_declaration_invalid', 'Invalid upload declaration')
         try:
             await client.put_transfer(uploads[0], chunks, size=size, sha256=sha256)
@@ -130,7 +141,7 @@ async def _write_instructions(model: ModelModel, client: SoevClient) -> None:
     body = skill_md(model).encode()
     digest = hashlib.sha256(body).hexdigest()
     try:
-        stored = await client.get(_document(model.id, SKILL_MD), as_user=acting.requester_ref())
+        stored = await client.get(_document(model.id, source_id(SKILL_MD)), as_user=acting.requester_ref())
     except SoevApiError as error:
         if error.status != 404:
             raise
@@ -158,21 +169,21 @@ async def _documents(model_id: str, client: SoevClient) -> list[dict] | None:
 
 
 def _user_files(documents: list[dict] | None) -> list[dict]:
-    """The folder's own files as {path, size}; SKILL.md is the assistant's, not one of them."""
+    """The folder's own files as {path, size, source_id}; SKILL.md at the root is the assistant's, not one of them."""
     return sorted(
         (
-            {'path': document['source_id'], 'size': document.get('byte_size') or 0}
+            {'path': _relative(document), 'size': document.get('byte_size') or 0, 'source_id': document['source_id']}
             for document in documents or []
-            if document['source_id'] != SKILL_MD
+            if _relative(document) != SKILL_MD
         ),
         key=lambda file: file['path'],
     )
 
 
 async def files(model_id: str, *, client: SoevClient | None = None) -> list[dict]:
-    """The folder's own files, read as the requester."""
+    """The folder's own files as {path, size}, read as the requester."""
     client = client if client is not None else identity.build_client()
-    return _user_files(await _documents(model_id, client))
+    return [{'path': file['path'], 'size': file['size']} for file in _user_files(await _documents(model_id, client))]
 
 
 async def put_file(
@@ -221,7 +232,11 @@ async def delete_file(model: ModelModel, path: str, *, client: SoevClient | None
     as_user = acting.requester_ref()
     try:
         response = await client.send(
-            'DELETE', _document(model.id, path), None, as_user=as_user, idempotency_key=f'skill-delete:{uuid4()}'
+            'DELETE',
+            _document(model.id, source_id(path)),
+            None,
+            as_user=as_user,
+            idempotency_key=f'skill-delete:{uuid4()}',
         )
     except SoevApiError as error:
         if error.status != 404:
@@ -230,10 +245,10 @@ async def delete_file(model: ModelModel, path: str, *, client: SoevClient | None
     await _settled(client, response['job_id'], as_user)
 
 
-async def _original(client: SoevClient, model_id: str, path: str, limit: int) -> bytes:
+async def _original(client: SoevClient, model_id: str, document_id: str, limit: int) -> bytes:
     body = bytearray()
     async with client.stream_response(
-        _document(model_id, path) + '/original', as_user=acting.requester_ref()
+        _document(model_id, document_id) + '/original', as_user=acting.requester_ref()
     ) as response:
         async for chunk in response.aiter_bytes():
             body.extend(chunk)
@@ -254,7 +269,7 @@ async def bundle(model: ModelModel, *, client: SoevClient | None = None) -> byte
     check_folder([(file['path'], file['size']) for file in folder])
     read = 0
     for file in folder:
-        body = await _original(client, model.id, file['path'], MAX_COMPRESSED - read)
+        body = await _original(client, model.id, file['source_id'], MAX_COMPRESSED - read)
         read += len(body)
         entries.append((file['path'], body))
     return zip_bundle(entries)

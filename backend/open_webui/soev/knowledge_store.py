@@ -199,6 +199,8 @@ class SoevKnowledgeTable:
                 and not ingest.is_attachments_collection(row['key'])
                 and not ingest.is_assistant_collection(row['key'])
                 and not ingest.is_folder_collection(row['key'])
+                # [Gradient] A store-only collection (an assistant's skill folder) holds files, not searchable knowledge.
+                and row.get('chunking') != 'none'
             ]
         )
         return await self._with_access_jobs(visible, user_id=user_id, as_service=as_service, job_pages=access_pages)

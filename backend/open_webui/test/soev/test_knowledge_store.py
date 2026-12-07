@@ -1372,6 +1372,15 @@ async def test_attachments_collections_are_hidden_from_every_listing(env):
 
 
 @pytest.mark.asyncio
+async def test_store_only_collections_are_hidden_from_knowledge_listings(env):
+    """A store-only collection (`chunking: none`, such as a skill folder) holds files, not searchable knowledge."""
+    await seed(env, 'invented-store-only')
+    env.api.collections['invented-store-only']['chunking'] = 'none'
+    assert [item['key'] for item in await env.store._collections(as_service=True)] == ['kb']
+    assert [item.id for item in await env.store.get_knowledge_bases()] == ['kb']
+
+
+@pytest.mark.asyncio
 async def test_removing_an_in_flight_file_cancels_its_job(env):
     """Removing pending membership cancels the ingest job and clears both durable keys."""
     row = await in_flight(env)

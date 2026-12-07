@@ -69,18 +69,19 @@ async def test_a_model_that_is_no_assistant_or_a_folder_the_user_cannot_read_sen
 @pytest.mark.parametrize(
     ('code', 'constraint', 'language', 'expected'),
     [
-        ('invalid_field', 'chat:skills_unavailable', 'en-US', 'skill files of this assistant are unavailable'),
-        ('invalid_field', 'chat:skills_unavailable', 'nl-NL', 'skillbestanden van deze assistent zijn niet'),
-        ('failed', 'chat:skill_install_failed', 'en-US', 'could not be installed in the sandbox (SKILL.md)'),
-        ('failed', 'chat:skill_install_failed', 'nl-NL', 'niet in de sandbox worden geïnstalleerd (SKILL.md)'),
+        ('invalid_field', 'chat:skills', 'en-US', "could not accept this assistant's skill files"),
+        ('invalid_field', 'chat:skills', 'nl-NL', 'kon de skillbestanden van deze assistent niet accepteren'),
+        ('chunking_mode_mismatch', 'skills:chunking', 'en-US', 'stored in the wrong kind of collection'),
+        ('chunking_mode_mismatch', 'skills:chunking', 'nl-NL', 'in het verkeerde soort verzameling'),
+        ('chunking_mode_mismatch', 'knowledge:chunking_none', 'en-US', 'only stores files and cannot be searched'),
+        ('chunking_mode_mismatch', 'knowledge:chunking_none', 'nl-NL', 'bewaart alleen bestanden'),
     ],
 )
-def test_a_skill_refusal_or_failed_install_says_what_to_do(code, constraint, language, expected):
-    message = agent_v2._error(code, constraint=constraint, detail='SKILL.md', language=language)['error']['message']
+def test_a_skill_or_store_only_refusal_says_what_to_do(code, constraint, language, expected):
+    message = agent_v2._error(code, constraint=constraint, language=language)['error']['message']
     assert expected in message
-    assert 'Workspace' in message or 'Werkruimte' in message
 
 
-def test_another_failed_step_keeps_the_generic_failure():
-    message = agent_v2._error('failed', constraint='chat:tool_sources', detail='Fictional', language='en-US')
+def test_another_code_keeps_its_generic_text():
+    message = agent_v2._error('failed', constraint='chat:skills', language='en-US')
     assert message == agent_v2._error('failed', language='en-US')
