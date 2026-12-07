@@ -4,7 +4,7 @@
 	import { overflowFade } from '$lib/utils/overflowFade'; // [Gradient]
 	import TaskList from './Messages/ResponseMessage/TaskList.svelte';
 	// [Gradient] The composer reads effective capabilities; assistant identity has its own chip.
-	import { effectiveModels as models } from '$lib/stores/assistant';
+	import { effectiveModels as models, activeAssistant } from '$lib/stores/assistant';
 	import { selectAssistant } from '$lib/utils/assistantSelection';
 	import { isAssistant, isLLM, urlChoosesLLM } from '$lib/utils/assistants';
 	import AssistantChip from './AssistantChip.svelte';
@@ -947,6 +947,27 @@
 		selectedModelIds.length === workspaceCapableModels.length &&
 		$config?.features?.enable_sandbox === true;
 	$: if (!showWorkspaceButton) workspaceEnabled = false;
+	// [Gradient] An assistant with Workspace on keeps it on in every chat with it, reloads and retries included.
+	// Other assistants only set the starting state.
+	$: assistantNeedsWorkspace = $activeAssistant?.info?.meta?.capabilities?.workspace === true;
+	$: if (showWorkspaceButton && !workspaceEnabled && assistantNeedsWorkspace) {
+		workspaceEnabled = true;
+	}
+	// [Gradient] Why Workspace cannot run here, shown when the assistant needs it: without this the
+	// switch is simply missing and the chat looks as if Workspace were on. Whether this person may use the
+	// sandbox is the platform's decision per turn, so the composer cannot say that one.
+	$: workspaceBlockedReason = showWorkspaceButton
+		? ''
+		: $config?.features?.enable_sandbox !== true
+			? 'Workspace is not available in this environment.'
+			: 'The selected model does not support Workspace. Choose another model.';
+	$: workspaceMissing = assistantNeedsWorkspace && !showWorkspaceButton;
+	// [Gradient] Turning Workspace off in a chat that already used it asks first: its files stay behind.
+	$: workspaceUsed = Object.values(history?.messages ?? {}).some(
+		(message: any) =>
+			(message?.statusHistory ?? []).some((status: any) => status?.action === 'workspace_task') ||
+			(message?.files ?? []).some((file: any) => file?.type === 'workspace')
+	);
 	// Strict data separation (data-sovereignty): a conversation may use the open internet
 	// (web search / webpage URLs) OR internal documents (files / KBs / notes), never both.
 	// The first side used locks the conversation; the unavailable side is grayed out with a
@@ -1016,7 +1037,7 @@
 		image_generation: itemState(imageGenerationEnabled),
 		code_interpreter: itemState(codeInterpreterEnabled),
 		document_writer: itemState(documentWriterEnabled),
-		workspace: itemState(workspaceEnabled),
+		workspace: itemState(workspaceEnabled || workspaceMissing),
 		tools: itemState((selectedToolIds ?? []).length),
 		skills: itemState((selectedSkillIds ?? []).length),
 		...Object.fromEntries(
@@ -2609,6 +2630,9 @@
 											{showCodeInterpreterButton}
 											{showDocumentWriterButton}
 											{showWorkspaceButton}
+											workspaceUsed={workspaceUsed && !assistantNeedsWorkspace}
+											workspaceRequired={assistantNeedsWorkspace}
+											{workspaceBlockedReason}
 											bind:selectedToolIds
 											{externalConnections}
 											onRefreshExternalConnections={refreshExternalConnections}
@@ -2944,16 +2968,34 @@
 															{/if}
 														</button>
 													</Tooltip>
+												{:else if itemId === 'workspace' && workspaceMissing}
+													<Tooltip
+														content={`${$i18n.t('This assistant needs Workspace.')} ${$i18n.t(workspaceBlockedReason)}`}
+														placement="top"
+													>
+														<button
+															type="button"
+															aria-label={$i18n.t('Workspace')}
+															aria-disabled="true"
+															class="{pinnedToggleClass(
+																false
+															)} text-amber-600 dark:text-amber-400 opacity-70"
+														>
+															<CommandLine className="size-4" strokeWidth="1.75" />
+														</button>
+													</Tooltip>
 												{:else if itemId === 'workspace' && showWorkspaceButton}
 													<Tooltip
 														content={pinnedStateTooltip(
 															$i18n.t('Workspace'),
 															workspaceEnabled,
-															workspaceEnabled
-																? $i18n.t(
-																		'Make files, analyse data and draw charts in a secure workspace'
-																	)
-																: $i18n.t(TOOL_OFF_DESCRIPTION)
+															assistantNeedsWorkspace
+																? $i18n.t('Always on with this assistant')
+																: workspaceEnabled
+																	? $i18n.t(
+																			'Make files, analyse data and draw charts in a secure workspace'
+																		)
+																	: $i18n.t(TOOL_OFF_DESCRIPTION)
 														)}
 														placement="top"
 													>

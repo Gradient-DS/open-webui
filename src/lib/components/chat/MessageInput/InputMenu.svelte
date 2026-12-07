@@ -23,6 +23,7 @@
 		type LiveFamily
 	} from '$lib/utils/live-connections';
 	import { toast } from 'svelte-sonner';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 
 	import { config, user, tools as _tools, skills as _skills, toolServers } from '$lib/stores';
 
@@ -216,6 +217,12 @@
 	// [Gradient] The Workspace switch: on/off, editing follows creation.
 	export let showWorkspaceButton = false;
 	export let workspaceEnabled = false;
+	// Whether this chat already ran something in the workspace: turning it off then asks first.
+	export let workspaceUsed = false;
+	// The active assistant has Workspace on: it stays on, or the row says why it cannot run.
+	export let workspaceRequired = false;
+	export let workspaceBlockedReason = '';
+	let showWorkspaceOffConfirm = false;
 	export let documentWriterEnabled = true;
 	export let oauthRedirectHandler: (tool: {
 		id: string;
@@ -350,7 +357,8 @@
 		(showCodeInterpreterButton || codeInterpreterEnabled);
 	$: showDocumentWriter =
 		itemAllowed('document_writer') && (showDocumentWriterButton || documentWriterEnabled);
-	$: showWorkspace = itemAllowed('workspace') && (showWorkspaceButton || workspaceEnabled);
+	$: showWorkspace =
+		itemAllowed('workspace') && (showWorkspaceButton || workspaceEnabled || workspaceRequired);
 	$: showToolPermissions =
 		toolPermissionsEnabled && itemAllowed('tools') && isFeatureEnabled('tools');
 
@@ -631,7 +639,10 @@
 		} else if (tool === 'code_interpreter') {
 			codeInterpreterEnabled = !codeInterpreterEnabled;
 		} else if (tool === 'workspace') {
-			workspaceEnabled = !workspaceEnabled;
+			if (workspaceEnabled && workspaceRequired) {
+				toast.message($i18n.t('Workspace is always on with this assistant'));
+			} else if (workspaceEnabled && workspaceUsed) showWorkspaceOffConfirm = true;
+			else workspaceEnabled = !workspaceEnabled;
 		} else {
 			documentWriterEnabled = !documentWriterEnabled;
 		}
@@ -649,6 +660,18 @@
 	const subRowClass =
 		'relative flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/60';
 </script>
+
+<ConfirmDialog
+	bind:show={showWorkspaceOffConfirm}
+	title={$i18n.t('Turn off Workspace?')}
+	message={$i18n.t(
+		'This chat has already used the workspace. With Workspace off, the assistant can no longer read or change the files it made there. You can turn it on again at any time.'
+	)}
+	confirmLabel={$i18n.t('Turn off')}
+	on:confirm={() => {
+		workspaceEnabled = false;
+	}}
+/>
 
 <AttachWebpageModal
 	bind:show={showAttachWebpageModal}
@@ -1127,10 +1150,12 @@
 							toggle={workspaceEnabled}
 							tooltipPlacement="top-start"
 							tooltip={!showWorkspaceButton
-								? $i18n.t('Unavailable')
-								: workspaceEnabled
-									? $i18n.t('Make files, analyse data and draw charts in a secure workspace')
-									: $i18n.t(TOOL_OFF_DESCRIPTION)}
+								? `${workspaceRequired ? `${$i18n.t('This assistant needs Workspace.')} ` : ''}${$i18n.t(workspaceBlockedReason || 'Unavailable')}`
+								: workspaceRequired
+									? $i18n.t('Always on with this assistant')
+									: workspaceEnabled
+										? $i18n.t('Make files, analyse data and draw charts in a secure workspace')
+										: $i18n.t(TOOL_OFF_DESCRIPTION)}
 							ariaLabel={stateAriaLabel(
 								$i18n.t('Workspace'),
 								workspaceEnabled,
