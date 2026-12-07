@@ -2,6 +2,30 @@
 	import { getContext, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
+	// [Gradient] Assistants own a portable skill folder alongside their instructions.
+	import { get } from 'svelte/store';
+	import { assistantSkillImport } from '$lib/stores/assistantSkillImport';
+	import { getKnowledgeById } from '$lib/apis/knowledge';
+	import { getNoteById } from '$lib/apis/notes';
+	import { getFolderById } from '$lib/apis/folders';
+	import {
+		getAssistantSkillFiles,
+		putAssistantSkillFile,
+		deleteAssistantSkillFile,
+		exportAssistantSkill,
+		type AssistantSkillFile
+	} from '$lib/apis/models/skillFiles';
+	import {
+		parseAssistantSkill,
+		restoreAssistantSettings,
+		settingsForAssistantSkill,
+		assistantSkillName,
+		validateAssistantSkillFiles,
+		droppedAssistantFiles
+	} from '$lib/utils/assistantSkillBundle';
+	import type { SkillBundleFile } from '$lib/utils/assistantBundleParser';
+	import { formatFileSize } from '$lib/utils';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import { config, models, settings, user, pinnedModels } from '$lib/stores';
 	import { WEBUI_BASE_URL } from '$lib/constants';
 	import { updateUserSettings } from '$lib/apis/users';
@@ -59,6 +83,16 @@
 	let knowledge: any[] = [];
 	let toggles: AssistantToggles = togglesFromMeta({});
 	let accessGrants: any[] = [];
+	let skillFiles: AssistantSkillFile[] = [];
+	// Skill files picked before the assistant exists: they are sent with its first save.
+	let pendingSkillFiles: SkillBundleFile[] = [];
+	let skillBusy = false;
+	let addFilesInput: HTMLInputElement;
+	let importSkillInput: HTMLInputElement;
+	let pendingSkillImport: File | null = null;
+	let showSkillConfirmation = false;
+	// The folder is the owner's to change, like the assistant's knowledge; whoever may use it reads it.
+	$: ownsSkills = !edit || model?.user_id === $user?.id;
 
 	// [Gradient] Sidebar pin, right here in the assistant editor: the
 	// model selector (upstream's pin surface) is hidden behind the agent
@@ -137,6 +171,13 @@
 		savedSnapshot = _snapshot();
 		hasBeenSaved = edit;
 		loaded = true;
+		// The folder lives on the platform, which offers it where it offers the sandbox.
+		if (hasBeenSaved && workspaceOffered) await refreshSkillFiles();
+		const imported = get(assistantSkillImport);
+		if (imported) {
+			assistantSkillImport.set(null);
+			await importSkill(imported);
+		}
 	});
 
 	/** Serialise the editable fields for dirty-state diffing. */
@@ -185,6 +226,11 @@
 			toast.error($i18n.t('Please wait until all files are uploaded.'));
 			return false;
 		}
+		// SKILL.md carries the description (or else the name) and holds at most 1024 characters.
+		if ((description.trim() || name).length > 1024) {
+			toast.error($i18n.t('The description can be at most 1024 characters.'));
+			return false;
+		}
 
 		loading = true;
 
@@ -225,7 +271,10 @@
 		info.meta = applyToggles(info.meta, toggles);
 		info.access_grants = accessGrants;
 
-		if ((await onSubmit(info, options)) === false) {
+		// With skill files waiting, stay here until they are sent; the route would navigate away first.
+		const waiting = pendingSkillFiles;
+		const submitOptions = waiting.length ? { ...options, skipNavigate: true } : options;
+		if ((await onSubmit(info, submitOptions)) === false) {
 			loading = false;
 			return false;
 		}
@@ -236,8 +285,217 @@
 		savedSnapshot = _snapshot();
 		hasBeenSaved = true;
 		mergeBase = info;
+		if (waiting.length) {
+			pendingSkillFiles = [];
+			try {
+				await sendSkillFiles(waiting);
+			} catch (error) {
+				skillError(error);
+			}
+			await refreshSkillFiles();
+			if (!options.skipNavigate) await goto(`/workspace/models/edit?id=${encodeURIComponent(id)}`);
+		}
 		loading = false;
 		return true;
+	};
+
+	const skillError = (error: unknown) => {
+		const key = error instanceof Error ? error.message : String(error);
+		const messages: Record<string, string> = {
+			INVALID_PATH:
+				'Invalid skill file path. Use relative paths; SKILL.md and soev.json are reserved at the root.',
+			TOO_MANY_FILES: 'A skill folder can contain at most 498 files.',
+			BUNDLE_TOO_LARGE: 'The skill folder must not exceed 25 MiB.',
+			EMPTY_FILE: 'Empty files cannot be added to a skill folder.',
+			NO_SKILL_MD: 'Not a valid skill bundle (no SKILL.md).'
+		};
+		toast.error($i18n.t(messages[key] || 'Could not import the skill or its files.'));
+	};
+
+	const refreshSkillFiles = async () => {
+		try {
+			skillFiles = await getAssistantSkillFiles(localStorage.token, id);
+		} catch {
+			toast.error($i18n.t('Could not load skill files.'));
+		}
+	};
+
+	const uploadSkillFiles = async (files: SkillBundleFile[]) => {
+		const replaced = new Set(files.map((file) => file.path));
+		const kept = pendingSkillFiles.filter((file) => !replaced.has(file.path));
+		validateAssistantSkillFiles([
+			...skillFiles
+				.filter((file) => !replaced.has(file.path))
+				.map((file) => ({
+					path: file.path,
+					blob: { size: file.size } as Blob
+				})),
+			...kept,
+			...files
+		]);
+		if (!hasBeenSaved) {
+			// The files belong to the saved assistant: without a name yet they wait for the first save.
+			pendingSkillFiles = [...kept, ...files];
+			if (name.trim() !== '') await submitHandler({ skipNavigate: true });
+			return;
+		}
+		await sendSkillFiles(files);
+	};
+
+	// Each file goes straight to the assistant's folder on the platform; nothing is kept here.
+	const sendSkillFiles = async (files: SkillBundleFile[]) => {
+		let processing = false;
+		for (const file of files) {
+			try {
+				const stored = await putAssistantSkillFile(localStorage.token, id, file.path, file.blob);
+				processing ||= stored.status === 'processing';
+			} catch (error) {
+				// The server supplies a fixed, translated refusal.
+				toast.error(error instanceof Error ? error.message : String(error));
+				return;
+			}
+		}
+		if (processing)
+			toast.info(
+				$i18n.t('Some skill files are still being stored and appear in the list shortly.')
+			);
+	};
+
+	const addSkillFiles = async (files: SkillBundleFile[]) => {
+		if (skillBusy) return;
+		skillBusy = true;
+		try {
+			await uploadSkillFiles(files);
+		} catch (error) {
+			skillError(error);
+		} finally {
+			if (hasBeenSaved) await refreshSkillFiles();
+			skillBusy = false;
+		}
+	};
+
+	const importSkill = async (file: File) => {
+		if (skillBusy) return;
+		skillBusy = true;
+		try {
+			const imported = await parseAssistantSkill(file);
+			if (!hasBeenSaved) {
+				name = imported.name;
+				description = imported.description;
+				const readable = new Map<string, any>();
+				const restored = await restoreAssistantSettings(
+					settingsForAssistantSkill(imported.settings, imported.files.length > 0, workspaceOffered),
+					$config?.features,
+					$models,
+					async (type, id) => {
+						try {
+							const item = await (
+								type === 'collection'
+									? getKnowledgeById
+									: type === 'note'
+										? getNoteById
+										: getFolderById
+							)(localStorage.token, id);
+							if (!item) return false;
+							readable.set(id, item);
+							return true;
+						} catch {
+							return false;
+						}
+					}
+				);
+				mergeBase = { ...mergeBase, meta: restored.meta };
+				toggles = togglesFromMeta(restored.meta);
+				defaultModelId = restored.meta.defaultModelId || '';
+				knowledge = (restored.meta.knowledge || []).map((entry: any) => ({
+					...entry,
+					name: readable.get(entry.id)?.name || readable.get(entry.id)?.title || entry.id
+				}));
+				if (restored.omitted.length)
+					toast.warning(
+						$i18n.t('Import left out unavailable settings or knowledge: {{items}}', {
+							items: restored.omitted.join(', ')
+						})
+					);
+			}
+			system = imported.instructions;
+			if (imported.missing.length)
+				toast.warning(
+					$i18n.t('SKILL.md references files not in the bundle: {{paths}}', {
+						paths: imported.missing.join(', ')
+					})
+				);
+			if (imported.empty.length)
+				toast.warning(
+					$i18n.t('Empty files were left out of the import: {{paths}}', {
+						paths: imported.empty.join(', ')
+					})
+				);
+			if (hasBeenSaved && !(await submitHandler({ skipNavigate: true }))) return;
+			if (imported.files.length) {
+				if (workspaceOffered) await uploadSkillFiles(imported.files);
+				else
+					toast.warning(
+						$i18n.t(
+							'Instructions imported. Skill files were skipped because Workspace is unavailable here.'
+						)
+					);
+			}
+		} catch (error) {
+			skillError(error);
+		} finally {
+			if (hasBeenSaved) await refreshSkillFiles();
+			skillBusy = false;
+		}
+	};
+
+	const requestSkillImport = (file?: File) => {
+		if (!file || skillBusy) return;
+		if (hasBeenSaved) {
+			pendingSkillImport = file;
+			showSkillConfirmation = true;
+		} else void importSkill(file);
+	};
+
+	const dropSkillFiles = async (event: DragEvent) => {
+		if (!event.dataTransfer || skillBusy) return;
+		try {
+			const files = await droppedAssistantFiles(event.dataTransfer);
+			if (files.length === 1 && /\.(skill|zip|md)$/i.test(files[0].path))
+				requestSkillImport(new File([files[0].blob], files[0].path));
+			else await addSkillFiles(files);
+		} catch (error) {
+			skillError(error);
+		}
+	};
+
+	const removeSkillFile = async (path: string) => {
+		skillBusy = true;
+		try {
+			await deleteAssistantSkillFile(localStorage.token, id, path);
+			await refreshSkillFiles();
+		} catch {
+			toast.error($i18n.t('Could not remove the skill file.'));
+		} finally {
+			skillBusy = false;
+		}
+	};
+
+	const exportSkill = async () => {
+		skillBusy = true;
+		try {
+			if (ownsSkills && isDirty && !(await submitHandler({ skipNavigate: true }))) return;
+			const url = URL.createObjectURL(await exportAssistantSkill(localStorage.token, id));
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = `${assistantSkillName(name)}.skill`;
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		} catch {
+			toast.error($i18n.t('Could not export the assistant as a skill.'));
+		} finally {
+			skillBusy = false;
+		}
 	};
 
 	/**
@@ -263,6 +521,43 @@
 </script>
 
 {#if loaded}
+	<!-- [Gradient] One importer serves new assistants, saved assistants and folder drops. -->
+	<input
+		type="file"
+		class="hidden"
+		accept=".skill,.zip,.md"
+		bind:this={importSkillInput}
+		on:change={() => {
+			requestSkillImport(importSkillInput.files?.[0]);
+			importSkillInput.value = '';
+		}}
+	/>
+	<input
+		type="file"
+		class="hidden"
+		multiple
+		bind:this={addFilesInput}
+		on:change={() => {
+			void addSkillFiles(
+				[...(addFilesInput.files || [])].map((file) => ({
+					path: file.webkitRelativePath || file.name,
+					blob: file
+				}))
+			);
+			addFilesInput.value = '';
+		}}
+	/>
+	<ConfirmDialog
+		bind:show={showSkillConfirmation}
+		title={$i18n.t('Import skill')}
+		message={$i18n.t(
+			'Replace the instructions and add the imported files? Files at existing paths will be replaced. The other assistant settings are kept.'
+		)}
+		on:confirm={() => {
+			if (pendingSkillImport) void importSkill(pendingSkillImport);
+			pendingSkillImport = null;
+		}}
+	/>
 	<AccessControlModal
 		bind:show={showAccessControlModal}
 		modelId={edit || hasBeenSaved ? id || null : null}
@@ -300,6 +595,14 @@
 				{edit ? $i18n.t('Edit assistant') : $i18n.t('New assistant')}
 			</div>
 			<div class="flex flex-wrap gap-1.5">
+				{#if !hasBeenSaved}
+					<button
+						type="button"
+						class="bg-gray-50 dark:bg-gray-850 px-2 py-1 rounded-full text-sm"
+						disabled={skillBusy}
+						on:click={() => importSkillInput.click()}>{$i18n.t('Import skill')}</button
+					>
+				{/if}
 				{#if (edit || hasBeenSaved) && id}
 					<button
 						class="bg-gray-50 shrink-0 hover:bg-gray-100 text-black dark:bg-gray-850 dark:hover:bg-gray-800 dark:text-white transition px-2 py-1 rounded-full flex gap-1 items-center"
@@ -315,6 +618,14 @@
 							<div class="text-sm font-medium shrink-0">{$i18n.t('Keep in Sidebar')}</div>
 						{/if}
 					</button>
+				{/if}
+				{#if edit || hasBeenSaved}
+					<button
+						type="button"
+						class="bg-gray-50 dark:bg-gray-850 px-2 py-1 rounded-full text-sm"
+						disabled={skillBusy || loading}
+						on:click={exportSkill}>{$i18n.t('Export as skill')}</button
+					>
 				{/if}
 				{#if edit || hasBeenSaved}
 					<button
@@ -447,11 +758,99 @@
 			</div>
 		{/if}
 
+		{#if workspaceOffered && ownsSkills}
+			{#if toggles.workspace}
+				<section class="border border-gray-200 dark:border-gray-800 rounded-lg p-3 space-y-2">
+					<div class="text-xs font-medium text-gray-500">{$i18n.t('Skill files')}</div>
+					<p class="text-xs text-gray-500">
+						{$i18n.t('Copied into the sandbox at the start of every chat with this assistant.')}
+					</p>
+					{#each skillFiles as file (file.path)}
+						<div
+							class="flex items-center gap-2 bg-gray-50 dark:bg-gray-850 rounded-lg px-3 py-2 text-xs"
+						>
+							<span class="font-mono break-all flex-1">{file.path}</span>
+							<span class="text-gray-500 whitespace-nowrap">{formatFileSize(file.size)}</span>
+							<button
+								type="button"
+								disabled={skillBusy}
+								aria-label={$i18n.t('Remove {{path}}', { path: file.path })}
+								on:click={() => removeSkillFile(file.path)}>{$i18n.t('Remove')}</button
+							>
+						</div>
+					{/each}
+					{#each pendingSkillFiles as file (file.path)}
+						<div
+							class="flex items-center gap-2 bg-gray-50 dark:bg-gray-850 rounded-lg px-3 py-2 text-xs"
+						>
+							<span class="font-mono break-all flex-1">{file.path}</span>
+							<span class="text-gray-500 whitespace-nowrap">{formatFileSize(file.blob.size)}</span>
+							<button
+								type="button"
+								disabled={skillBusy || loading}
+								aria-label={$i18n.t('Remove {{path}}', { path: file.path })}
+								on:click={() => {
+									pendingSkillFiles = pendingSkillFiles.filter((item) => item.path !== file.path);
+								}}>{$i18n.t('Remove')}</button
+							>
+						</div>
+					{/each}
+					{#if pendingSkillFiles.length}
+						<p class="text-xs text-gray-500">
+							{$i18n.t('These files are uploaded when you save the assistant.')}
+						</p>
+					{/if}
+					<div class="flex gap-2 text-xs">
+						<button
+							type="button"
+							class="bg-gray-50 dark:bg-gray-850 rounded-lg px-3 py-2"
+							disabled={skillBusy || loading}
+							on:click={() => addFilesInput.click()}>{$i18n.t('Add files')}</button
+						>
+						<button
+							type="button"
+							class="bg-gray-50 dark:bg-gray-850 rounded-lg px-3 py-2"
+							disabled={skillBusy || loading}
+							on:click={() => importSkillInput.click()}>{$i18n.t('Import skill')}</button
+						>
+					</div>
+					<div
+						role="region"
+						aria-label={$i18n.t('Skill files')}
+						class="border border-dashed border-gray-300 dark:border-gray-700 rounded-lg p-4 text-xs text-gray-500 text-center"
+						on:dragover|preventDefault
+						on:drop|preventDefault={dropSkillFiles}
+					>
+						{$i18n.t('Drop files, a folder or a .skill / .zip bundle here')}
+					</div>
+				</section>
+			{:else}
+				<p class="text-xs text-gray-500">
+					{$i18n.t(
+						'Turn on Workspace to give this assistant its own files and scripts, or to import a skill.'
+					)}
+				</p>
+			{/if}
+		{:else if skillFiles.length}
+			<!-- [Gradient] Whoever may use a shared assistant sees its skill files; Export as skill downloads them. -->
+			<section class="border border-gray-200 dark:border-gray-800 rounded-lg p-3 space-y-2">
+				<div class="text-xs font-medium text-gray-500">{$i18n.t('Skill files')}</div>
+				{#each skillFiles as file (file.path)}
+					<div
+						class="flex items-center gap-2 bg-gray-50 dark:bg-gray-850 rounded-lg px-3 py-2 text-xs"
+					>
+						<span class="font-mono break-all flex-1">{file.path}</span>
+						<span class="text-gray-500 whitespace-nowrap">{formatFileSize(file.size)}</span>
+					</div>
+				{/each}
+			</section>
+		{/if}
+
 		<!-- [Gradient] Always shown, so it is clear whether there is anything left to save. -->
 		<div class="flex justify-end">
 			<button
 				class="px-4 py-2 text-sm rounded-lg bg-black text-white dark:bg-white dark:text-black disabled:opacity-50"
-				disabled={loading || !isDirty}
+				disabled={loading || skillBusy || !isDirty}
 				on:click={() => submitHandler()}
 			>
 				{loading
