@@ -214,7 +214,7 @@ from open_webui.socket.main import (
 from open_webui.socket.main import (
     app as socket_app,
 )
-from open_webui.soev import capabilities, model_catalog, sessions, system_prompt
+from open_webui.soev import capabilities, model_catalog, sandbox_files, sessions, system_prompt
 from open_webui.soev import threads as soev_threads
 from open_webui.soev.acting import install
 from open_webui.soev.availability import SoevNotConfigured
@@ -1167,11 +1167,7 @@ async def chat_completion(
         model_capabilities = ((model.get('info') or {}).get('meta') or {}).get('capabilities') or {}
         # [Gradient] The Workspace switch reaches the turn only for a model that can work in the sandbox; whether the
         # platform offers one is checked where the turn's tools are built (utils/agent_v2.py).
-        form_data['features'] = {
-            **(form_data.get('features') or {}),
-            'workspace': (form_data.get('features') or {}).get('workspace') is True
-            and model_capabilities.get('workspace') is True,
-        }
+        form_data['features'] = sandbox_files.switched_on(form_data.get('features') or {}, model_capabilities)
 
         # Model params: global defaults as base, per-model overrides win
         default_model_params = copy.deepcopy(await Config.get('models.default_params', {}) or {})

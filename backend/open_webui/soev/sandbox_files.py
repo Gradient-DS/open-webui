@@ -32,6 +32,12 @@ def shown_name(name: str) -> str:
     return re.sub(r'[/\\]', '_', kept).strip()[:MAX_NAME] or 'file'
 
 
+def switched_on(features: dict, capabilities: dict) -> dict:
+    """The turn's features with the Workspace switch kept only for a model that can work in the sandbox (for an
+    assistant, its LLM's capability: `utils/assistants.effective_capabilities`)."""
+    return {**features, 'workspace': features.get('workspace') is True and capabilities.get('workspace') is True}
+
+
 def _object_id(value: Any) -> str:
     if not isinstance(value, str) or not OBJECT_ID.fullmatch(value):
         raise ValueError('A delivered file names an invalid object')

@@ -44,6 +44,15 @@ const other = { id: 'other', name: 'Other' };
 const models = [llm, assistant, other];
 
 describe('effectiveCapabilities', () => {
+	it.each([true, false, undefined, null, 'true', 1])(
+		'workspace requires exact true on the LLM, whatever the assistant chose: %s',
+		(value) => {
+			expect(effectiveCapabilities({ workspace: value }, { workspace: true }).workspace).toBe(
+				value === true
+			);
+			expect(effectiveCapabilities({ workspace: true }, { workspace: value }).workspace).toBe(true);
+		}
+	);
 	it.each([
 		[true, true, true],
 		[true, false, false],
@@ -71,7 +80,7 @@ describe('effectiveCapabilities', () => {
 	])('uses explicit assistant choices for other keys', (base, override, expected) => {
 		expect(effectiveCapabilities(base, override).citations).toBe(expected);
 	});
-	it.each(SWITCHABLE_CAPABILITIES)(
+	it.each(SWITCHABLE_CAPABILITIES.filter((key) => key !== 'workspace'))(
 		'%s follows the LLM: the assistant sets a starting state, not a limit',
 		(key) => {
 			expect(effectiveCapabilities({}, { [key]: false })[key]).toBeUndefined();
@@ -80,7 +89,7 @@ describe('effectiveCapabilities', () => {
 		}
 	);
 	it('accepts absent capability maps', () =>
-		expect(effectiveCapabilities(null)).toEqual({ vision: true }));
+		expect(effectiveCapabilities(null)).toEqual({ vision: true, workspace: false }));
 });
 
 describe('effectiveModel', () => {
@@ -208,7 +217,7 @@ describe('models for an assistant that uses tools', () => {
 	const all = [plain, capable, unmeasured];
 
 	it.each([
-		{ defaultFeatureIds: ['document_writer'] },
+		{ defaultFeatureIds: ['workspace'] },
 		{ defaultFeatureIds: ['web_search'] },
 		{ toolIds: ['server:mcp:files'] },
 		{ knowledge: [{ id: 'kb' }] }
@@ -227,7 +236,7 @@ describe('models for an assistant that uses tools', () => {
 	);
 
 	it('replaces a selected model that cannot call tools with the preferred one that can', () => {
-		const tooled = helper({ defaultFeatureIds: ['document_writer'] });
+		const tooled = helper({ defaultFeatureIds: ['workspace'] });
 		expect(pickableLLMId('plain', all, tooled, ['plain', 'unmeasured'])).toBe('unmeasured');
 		expect(pickableLLMId('plain', all, tooled)).toBe('capable');
 		expect(pickableLLMId('capable', all, tooled)).toBe('capable');
@@ -236,11 +245,54 @@ describe('models for an assistant that uses tools', () => {
 	});
 });
 
+// [Gradient] Workspace support comes from the LLM's own row.
+describe('models for an assistant that uses workspace', () => {
+	const assistant = {
+		id: 'helper',
+		info: {
+			base_model_id: 'old',
+			meta: { capabilities: { workspace: true }, defaultFeatureIds: ['workspace'] }
+		}
+	};
+	const supported = { id: 'supported', info: { meta: { capabilities: { workspace: true } } } };
+	const all = [
+		{ id: 'missing' },
+		{ id: 'off', info: { meta: { capabilities: { workspace: false } } } },
+		{ id: 'truthy', info: { meta: { capabilities: { workspace: 'true' } } } },
+		{
+			id: 'no-tools',
+			info: {
+				meta: {
+					capabilities: { workspace: true },
+					soev: { capabilities: { tools: 'unsupported' } }
+				}
+			}
+		},
+		supported
+	];
+	it('requires workspace and tool support together', () => {
+		expect(pickableLLMs(all, assistant)).toEqual([supported]);
+		expect(pickableLLMId('off', all, assistant, ['off', 'supported'])).toBe('supported');
+		expect(pickableLLMId('supported', all, assistant)).toBe('supported');
+		expect(pickableLLMId('', all, assistant)).toBe('supported');
+	});
+	it('does not fall back to an unsupported LLM when none qualify', () => {
+		const unavailable = all.filter((model) => model.id !== 'supported');
+		expect(pickableLLMs(unavailable, assistant)).toEqual([]);
+		expect(pickableLLMId('off', unavailable, assistant)).toBe('');
+	});
+	it('leaves plain chats unchanged', () => {
+		expect(pickableLLMs(all)).toEqual(all);
+		expect(effectiveModel(supported)).toBe(supported);
+	});
+});
+
 // [Gradient] The default only seeds a newly activated assistant in an untouched empty chat.
 describe('assistant default LLM', () => {
 	const available = [
 		{ id: 'plain', info: { meta: { soev: { capabilities: { tools: 'unsupported' } } } } },
-		{ id: 'capable' },
+		{ id: 'capable', info: { meta: { capabilities: { workspace: true } } } },
+		{ id: 'no-workspace' },
 		assistant
 	];
 	const helper = (meta: object) => ({ id: 'helper', info: { base_model_id: 'plain', meta } });
@@ -265,7 +317,8 @@ describe('assistant default LLM', () => {
 		{ defaultModelId: '' },
 		{ defaultModelId: 'deleted' },
 		{ defaultModelId: 'helper' },
-		{ defaultModelId: 'plain', toolIds: ['tool'] }
+		{ defaultModelId: 'plain', toolIds: ['tool'] },
+		{ defaultModelId: 'no-workspace', capabilities: { workspace: true } }
 	])('keeps current behaviour for an absent or unpickable default: %o', (meta) => {
 		expect(assistantDefaultLLMId(available, helper(meta), initial)).toBeUndefined();
 	});

@@ -8,7 +8,7 @@ export type AssistantModel = {
 	info?: {
 		base_model_id?: string | null;
 		meta?: {
-			capabilities?: object | null;
+			capabilities?: Record<string, unknown> | null;
 			hidden?: boolean;
 			defaultFeatureIds?: string[];
 			defaultModelId?: string;
@@ -46,6 +46,7 @@ export const SWITCHABLE_CAPABILITIES = [
 	'image_generation',
 	'code_interpreter',
 	'document_writer',
+	'workspace',
 	'live_documents',
 	'live_mail'
 ];
@@ -63,6 +64,7 @@ export const effectiveCapabilities = (
 	return {
 		...base,
 		...override,
+		workspace: base.workspace === true,
 		vision: Boolean(
 			(base.vision === undefined ? true : base.vision) &&
 			(override.vision === undefined ? true : override.vision)
@@ -127,7 +129,7 @@ export const defaultLLMId = (models: AssistantModel[], preferredIds: string[] = 
 	'';
 
 /** Functionalities the agent runs as tool calls. */
-const TOOL_FEATURES = ['web_search', 'document_writer', 'live_documents', 'live_mail'];
+const TOOL_FEATURES = ['web_search', 'document_writer', 'workspace', 'live_documents', 'live_mail'];
 
 /** Whether the assistant has anything the agent can only do with tool calls. */
 export const usesTools = (assistant?: AssistantModel | null): boolean => {
@@ -143,13 +145,18 @@ export const usesTools = (assistant?: AssistantModel | null): boolean => {
 export const supportsTools = (model?: AssistantModel | null): boolean =>
 	model?.info?.meta?.soev?.capabilities?.tools !== 'unsupported';
 
-/** The LLMs the picker offers: with an assistant that uses tools, only those that can call them. */
+/** [Gradient] Assistants require the LLM to support their tools and workspace. */
 export const pickableLLMs = <T extends AssistantModel>(
 	models: T[],
 	assistant?: AssistantModel | null
 ): T[] => {
 	const llms = models.filter(isLLM);
-	return usesTools(assistant) ? llms.filter(supportsTools) : llms;
+	const needsWorkspace = assistant?.info?.meta?.capabilities?.workspace === true;
+	return llms.filter(
+		(model) =>
+			(!(usesTools(assistant) || needsWorkspace) || supportsTools(model)) &&
+			(!needsWorkspace || model.info?.meta?.capabilities?.workspace === true)
+	);
 };
 
 /** The selected LLM, or the default pickable one when the assistant's tools rule it out. */
