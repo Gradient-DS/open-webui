@@ -18,18 +18,18 @@ PATH = '/models/id/fable%2Fhelper'
 
 
 def saved_model(**update) -> ModelModel:
-    return ModelModel(
-        id='fable/helper',
-        user_id='fern',
-        name='Fable helper',
-        base_model_id='llm',
-        meta=ModelMeta(capabilities={'workspace': True}),
-        params=ModelParams(),
-        is_active=True,
-        created_at=1,
-        updated_at=1,
-        **update,
-    )
+    fields = {
+        'id': 'fable/helper',
+        'user_id': 'fern',
+        'name': 'Fable helper',
+        'base_model_id': 'llm',
+        'meta': ModelMeta(capabilities={'workspace': True}),
+        'params': ModelParams(),
+        'is_active': True,
+        'created_at': 1,
+        'updated_at': 1,
+    }
+    return ModelModel(**(fields | update))
 
 
 @pytest.fixture
