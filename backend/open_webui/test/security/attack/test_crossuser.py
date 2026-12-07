@@ -59,6 +59,43 @@ def test_chat_share_access_requires_an_owner_control_without_sharing_allowances(
     assert result.violations
 
 
+SKILL_ROUTES = [
+    'GET /api/v1/models/id/{id}/skill-files',
+    'PUT /api/v1/models/id/{id}/skill-files',
+    'DELETE /api/v1/models/id/{id}/skill-files',
+    'GET /api/v1/models/id/{id}/skill',
+]
+
+
+@pytest.mark.parametrize('route', SKILL_ROUTES)
+def test_assistant_skill_folder_routes_refuse_everyone_but_the_owner_of_a_private_assistant(monkeypatch, route):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    routes, admins = crossuser.targets()
+    assert route in routes and route not in admins
+    assert crossuser._owner_key(route.split(' ', 1)[1], seeds.SURFACE) == 'user'
+    assert route not in crossuser._shared()
+    assert route not in crossuser.expected_refusals()
+    assert route in seeds.SOEV_BACKED
+    seed = next(p for p in seeds.SURFACE['parameter'] if p['key'] == 'assistant_skill')
+    assert 'access_grants' not in seed['body'] and seed['body']['meta']['capabilities'] == {'workspace': True}
+    result = crossuser.Authorization(plane.Seeding())
+    listing = '[{"path":"references/created.txt","size":28}]'
+    crossuser._check(
+        result,
+        route,
+        plane.Outcome(403, True, '{"detail":"You do not have permission to access this resource."}'),
+        plane.Outcome(200, True, listing),
+        ['references/created.txt'],
+        admin_only=False,
+        control=True,
+    )
+    assert result.controls[route] == 200
+    assert not result.violations
+    owner = plane.Outcome(200, True, listing)
+    crossuser._check(result, route, owner, owner, ['references/created.txt'], admin_only=False, control=True)
+    assert result.violations
+
+
 @pytest.mark.parametrize('status', [200, 400, 401, 403, 404, 500])
 def test_marker_in_even_a_refusal_or_long_body_is_disclosure(status):
     result = crossuser.Authorization(plane.Seeding())

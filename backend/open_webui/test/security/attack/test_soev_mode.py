@@ -63,6 +63,7 @@ def test_real_seed_selection_has_no_disabled_dependencies(monkeypatch, mode):
         'platform_thread_versions',
         'platform_thread_read',
         'thread_object',
+        'assistant_skill',
     } == private
     selected_keys = {p['key'] for p in selected}
     assert selected_keys & private == (private if mode == 'drive' else set())

@@ -10,7 +10,7 @@ from openapi_surface import query_parameters, writable_string_fields
 
 REPO = Path(__file__).resolve().parents[4]
 WAIVERS = REPO / 'security/derivation-coverage.toml'
-# The product exposes 288 five-method operations and 291 across all HTTP methods.
+# The product exposes 292 five-method operations and 295 across all HTTP methods.
 # Derive all methods; GET/HEAD/OPTIONS bodies are deliberately excluded from string writes.
 FIVE_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
 OPENAPI_METHODS = FIVE_METHODS | {'head', 'options', 'trace'}
@@ -31,8 +31,8 @@ def surface():
 def test_operation_scope(surface):
     operations, _, _ = surface
     five_method_routes = [route for route in operations if route.split(' ', 1)[0].lower() in FIVE_METHODS]
-    assert (len(five_method_routes), len(operations)) == (288, 291), (
-        f'Expected 288 five-method operations / 291 total including HEAD and OPTIONS; '
+    assert (len(five_method_routes), len(operations)) == (292, 295), (
+        f'Expected 292 five-method operations / 295 total including HEAD and OPTIONS; '
         f'measured {len(five_method_routes)} / {len(operations)}.'
     )
 
@@ -80,6 +80,16 @@ def test_thread_object_download_names_only_the_download_name(surface):
     assert operations[route]['security'] == [{'HTTPBearer': []}]
 
 
+def test_assistant_skill_folder_routes_carry_only_their_path(surface):
+    operations, fields, queries = surface
+    put = operations['PUT /api/v1/models/id/{id}/skill-files']
+    assert list(put['requestBody']['content']) == ['multipart/form-data']
+    assert not fields.get('PUT /api/v1/models/id/{id}/skill-files')
+    assert queries['DELETE /api/v1/models/id/{id}/skill-files'] == ['path']
+    for route in ('GET /api/v1/models/id/{id}/skill-files', 'GET /api/v1/models/id/{id}/skill'):
+        assert 'requestBody' not in operations[route] and not queries.get(route)
+
+
 def test_derived_counts(surface):
     operations, fields, queries = surface
     body_counts = (sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values())))
@@ -99,8 +109,8 @@ def test_derived_counts(surface):
         'threads[].thread_id',
         'threads[].versions[]',
     ]
-    assert query_counts == (34, 74), (
-        f'Expected 34 routes / 74 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
+    assert query_counts == (35, 75), (
+        f'Expected 35 routes / 75 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
     )
 
 
@@ -124,8 +134,8 @@ def test_blind_body_counts(surface):
     operations, fields, _ = surface
     blind = {route: op for route, op in operations.items() if 'requestBody' in op and not fields.get(route)}
     media = Counter(kind for op in blind.values() for kind in op['requestBody'].get('content', {}))
-    assert len(blind) == 7 and media == {'multipart/form-data': 2, 'application/json': 5}, (
-        f'Expected 7 blind body operations (5 JSON writes; 2 multipart); measured {len(blind)}: {dict(media)}.'
+    assert len(blind) == 8 and media == {'multipart/form-data': 3, 'application/json': 5}, (
+        f'Expected 8 blind body operations (5 JSON writes; 3 multipart); measured {len(blind)}: {dict(media)}.'
     )
     read_bodies = {route for route in blind if route.split(' ', 1)[0] in {'GET', 'HEAD', 'OPTIONS'}}
     assert read_bodies == set(), (
@@ -147,7 +157,7 @@ def test_blind_bodies_are_exactly_the_reasoned_waivers(surface):
         waived.add(route)
     missing, stale = blind - waived, waived - blind
     lines = [
-        f'Expected exact waivers for 7 blind operations (5 JSON writes + 2 multipart); measured {len(blind)} blind.'
+        f'Expected exact waivers for 8 blind operations (5 JSON writes + 3 multipart); measured {len(blind)} blind.'
     ]
     lines.append('Blind operations without waivers:')
     for route in sorted(missing):
