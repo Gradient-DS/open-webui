@@ -228,7 +228,7 @@ async def test_every_turn_supplies_collection_and_separate_tool_states(env, monk
         'search_mail': 'off',
         'read_mail': 'off',
     }
-    assert agent_v2._tools({}, False, False, False, False)['tools']['search_live_documents'] == 'off'
+    assert agent_v2._tools({}, False, False, False, False, False)['tools']['search_live_documents'] == 'off'
 
 
 @pytest.mark.asyncio
@@ -253,7 +253,7 @@ def test_document_states_require_server_permission(allowed, state):
     from open_webui.utils import agent_v2
 
     expected = state if allowed and state in ('auto', 'required') else 'off'
-    tools = agent_v2._tools({'features': {'live_documents': state}}, False, allowed, False, False)['tools']
+    tools = agent_v2._tools({'features': {'live_documents': state}}, False, allowed, False, False, False)['tools']
     assert tools['search_live_documents'] == tools['attach_live_document'] == expected
 
 
