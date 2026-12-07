@@ -3,7 +3,6 @@ import asyncio
 import base64
 import json
 import re
-import sqlite3
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -626,39 +625,6 @@ def test_every_plain_seed_calls_a_real_nondestructive_operation():
         assert references <= set(p.get('depends_on', [])), p
 
 
-def test_skill_seed_survives_an_existing_name_and_repeated_resolution():
-    model = ast.parse((ROOT / 'backend/open_webui/models/skills.py').read_text())
-    skill = next(node for node in model.body if isinstance(node, ast.ClassDef) and node.name == 'Skill')
-    unique_fields = [
-        node.targets[0].id
-        for node in skill.body
-        if isinstance(node, ast.Assign)
-        and isinstance(node.value, ast.Call)
-        and any(k.arg == 'unique' and ast.literal_eval(k.value) for k in node.value.keywords)
-    ]
-    assert set(unique_fields) == {'id', 'name'}, 'Review all skill uniqueness constraints when the model changes'
-    entry = next(p for p in seeds.SURFACE['parameter'] if p['key'] == 'skill')
-    owner, admin = Mock(spec=seeds.AttackClient), Mock(spec=seeds.AttackClient)
-    with sqlite3.connect(':memory:') as db:
-        db.execute('CREATE TABLE skill (id TEXT UNIQUE, name TEXT UNIQUE)')
-        db.execute('INSERT INTO skill VALUES (?, ?)', ('previous-id', 'Attack skill'))
-
-        def create(method, path, **kwargs):
-            assert (method, path) == ('POST', '/api/v1/skills/create')
-            body = kwargs['json']
-            try:
-                db.execute('INSERT INTO skill VALUES (?, ?)', (body['id'], body['name']))
-            except sqlite3.IntegrityError:
-                return response(400, {'detail': 'Error creating skill'})
-            return response(200, {'id': body['id']})
-
-        owner.request.side_effect = create
-        for _ in range(2):
-            seeds.resolve_parameters(owner, admin=admin, surface=tiny_surface(entry), spec={'paths': {}})
-        assert db.execute('SELECT COUNT(*) FROM skill').fetchone()[0] == 3
-    admin.request.assert_not_called()
-
-
 def test_plain_seed_bodies_supply_all_required_schema_fields():
     def check(value, schema):
         if '$ref' in schema:
@@ -928,21 +894,6 @@ def test_drive_model_seed_requires_the_active_soev_catalog_default(monkeypatch):
     assert registry.kwargs == {'actor': ctx.client}
 
 
-def test_skill_bundle_seed_creates_separate_owned_files():
-    entry = next(p for p in seeds.SURFACE['parameter'] if p['key'] == 'skill_bundle')
-    ctx = seeds.SeedContext(Mock(), Mock(), seeds.SURFACE)
-    ctx.request = Mock(side_effect=[{'id': 'fictional-skill'}, {}, {}, {}])
-    assert seeds.seed_skill_bundle(ctx, entry) == 'fictional-skill'
-    requests = ctx.request.call_args_list
-    assert requests[0].args == ('POST', '/api/v1/skills/create')
-    assert {call.kwargs['json']['path'] for call in requests[1:]} == {
-        'fictional-edit.txt',
-        'fictional-move.txt',
-        'fictional-remove.txt',
-    }
-    assert all(call.kwargs['actor'] is ctx.client for call in requests)
-
-
 def test_product_config_inventory_has_real_routes_proofs_and_seeds():
     coverage = tomllib.loads((ROOT / 'security/product-config-coverage.toml').read_text())
     operations = {
@@ -953,14 +904,6 @@ def test_product_config_inventory_has_real_routes_proofs_and_seeds():
         assert entry['classification'] and entry['seed']
         proof = entry['proof'].split(':', 1)[0]
         assert (ROOT / proof).is_file()
-    expected = {
-        f'{method.upper()} {path}'
-        for path, item in SPEC['paths'].items()
-        if path.startswith('/api/v1/skills/id/{id}/files')
-        for method in item
-        if method in METHODS
-    }
-    assert set(coverage['skill_files']['routes']) == expected
 
 
 @pytest.mark.parametrize('default', [None, '', 'a/b,c/d', ['ci/chat']])
@@ -996,7 +939,6 @@ LIVE_READS = [
     '/api/v1/functions/id/{id}',
     '/api/v1/functions/id/{id}/valves/spec',
     '/api/v1/tools/id/{id}/valves/spec',
-    '/api/v1/skills/id/{id}',
     '/api/v1/prompts/id/{prompt_id}/history/{history_id}',
     '/api/v1/evaluations/feedback/{id}',
     '/api/v1/archives/{archive_id}',

@@ -279,7 +279,7 @@ async def process_uploaded_file(
 @router.post(
     '/',
     response_model=FileModelResponse,
-    description='Authenticated upload. Documents relay directly to the platform. Image retention requires sniffed image bytes. Skill retention requires metadata.skill_id, metadata.skill_path, process=false, current write authority and an atomic skill_file link; metadata.skill_replace=true replaces that path. Missing and foreign skill targets return identical 404 responses before plan feature checks. Transfers require the explicitly configured store origin. Rejected file types retain the specific MIME refusal; unsupported image/video processing returns 415. A platform document-format rejection also returns the fixed translated unsupported-type refusal with 415; retained-image bytes are never relabelled for indexing.',
+    description='Authenticated upload. Documents relay directly to the platform. Image retention requires sniffed image bytes. Transfers require the explicitly configured store origin. Rejected file types retain the specific MIME refusal; unsupported image/video processing returns 415. A platform document-format rejection also returns the fixed translated unsupported-type refusal with 415; retained-image bytes are never relabelled for indexing.',
 )
 async def upload_file(
     request: Request,
@@ -490,22 +490,6 @@ async def upload_file_handler(
         # [Gradient] Interactive documents use a temporary source and platform originals.
         from open_webui.soev.document_uploads import upload as upload_document
 
-        if file_metadata.get('skill_id'):
-            if process:
-                raise HTTPException(400, detail=ERROR_MESSAGES.DEFAULT('Error uploading file'))
-            from open_webui.soev.skill_uploads import upload as upload_skill
-
-            return await upload_skill(
-                file,
-                file_id=id,
-                metadata=file_metadata,
-                user=user,
-                db=db,
-                extension=file_extension,
-                allowed_extensions=allowed_file_extensions,
-                max_size=await Config.get('rag.file.max_size'),
-                content_type=content_type,
-            )
         if sniff_guard and configured() and not local_image and not local_video:
             return await upload_document(
                 request,

@@ -1,7 +1,7 @@
 """Unit tests for the PasswordResetTokenTable model — hermetic in-memory SQLite.
 
 Mirrors the async-SQLite + monkeypatched get_async_db_context pattern used in
-test_invites_model.py / test_skill_files_model.py.
+test_invites_model.py.
 """
 
 from __future__ import annotations

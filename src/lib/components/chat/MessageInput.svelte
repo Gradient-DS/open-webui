@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { page } from '$app/stores';
 	import MailSearch from '$lib/components/icons/MailSearch.svelte';
 	import { overflowFade } from '$lib/utils/overflowFade'; // [Gradient]
 	import TaskList from './Messages/ResponseMessage/TaskList.svelte';
 	// [Gradient] The composer reads effective capabilities; assistant identity has its own chip.
-	import { effectiveModels as models, activeAssistantId } from '$lib/stores/assistant';
+	import { effectiveModels as models } from '$lib/stores/assistant';
 	import { selectAssistant } from '$lib/utils/assistantSelection';
-	import { isAssistant, isLLM } from '$lib/utils/assistants';
+	import { isAssistant, isLLM, urlChoosesLLM } from '$lib/utils/assistants';
 	import AssistantChip from './AssistantChip.svelte';
 	import DOMPurify from 'dompurify';
 	import { toast } from 'svelte-sonner';
@@ -201,7 +202,7 @@
 	export let uploadPending = false;
 
 	export let atSelectedModel: Model | undefined = undefined;
-	export let selectedModels: [''];
+	export let selectedModels: string[]; // [Gradient] Independent LLM ids, including assistant defaults.
 
 	let selectedModelIds = [];
 	$: selectedModelIds = atSelectedModel !== undefined ? [atSelectedModel.id] : selectedModels;
@@ -771,7 +772,7 @@
 		command?.charAt(0) === '@' ||
 		(command?.charAt(0) === '/' && isFeatureEnabled('prompts')) ||
 		(command?.charAt(0) === '#' && isFeatureEnabled('knowledge')) ||
-		command?.charAt(0) === '$' ||
+		(command?.charAt(0) === '$' && isFeatureEnabled('skills')) ||
 		('\\#' === command?.slice(0, 2) && isFeatureEnabled('knowledge'));
 	let suggestions = null;
 
@@ -1643,7 +1644,7 @@
 					const model = $models.find((m) => m.id === data.id);
 					// [Gradient] Assistant drops only bind empty chats.
 					if (isAssistant(model)) {
-						if (!history?.currentId) activeAssistantId.set(data.id);
+						if (!history?.currentId) activateAssistant(data.id);
 					}
 					dragged = false;
 					e.stopPropagation();
@@ -1699,6 +1700,17 @@
 
 	const onFocus = () => {};
 
+	// [Gradient] All activation surfaces apply the same optional starting model.
+	const activateAssistant = (query: string) => {
+		const defaultId = selectAssistant(
+			query,
+			!history?.currentId && Object.keys(history?.messages ?? {}).length === 0,
+			$i18n,
+			urlChoosesLLM($page.url.searchParams, $models)
+		);
+		if (defaultId) selectedModels = [defaultId];
+	};
+
 	const onBlur = () => {
 		shiftKey = false;
 	};
@@ -1722,7 +1734,7 @@
 
 						if (type === 'model') {
 							// [Gradient] Mentions bind assistants only before the first message.
-							selectAssistant(data.id, !history?.currentId, $i18n);
+							activateAssistant(data.id);
 						}
 
 						focus({ preventScroll: true });
@@ -1821,7 +1833,7 @@
 
 						if (type === 'model') {
 							// [Gradient] Mentions bind assistants only before the first message.
-							selectAssistant(data.id, !history?.currentId, $i18n);
+							activateAssistant(data.id);
 						}
 
 						focus({ preventScroll: true });
@@ -1860,7 +1872,7 @@
 
 						if (type === 'model') {
 							// [Gradient] Mentions bind assistants only before the first message.
-							selectAssistant(data.id, !history?.currentId, $i18n);
+							activateAssistant(data.id);
 						}
 
 						focus({ preventScroll: true });
@@ -1890,18 +1902,22 @@
 					}
 				})
 			},
-			{
-				char: '$',
-				render: getSuggestionRenderer(CommandSuggestionList, {
-					i18n,
-					onSelect: () => {
-						focus({ preventScroll: true });
-					},
+			...(isFeatureEnabled('skills')
+				? [
+						{
+							char: '$',
+							render: getSuggestionRenderer(CommandSuggestionList, {
+								i18n,
+								onSelect: () => {
+									focus({ preventScroll: true });
+								},
 
-					insertTextHandler: insertTextAtCursor,
-					onUpload: () => {}
-				})
-			},
+								insertTextHandler: insertTextAtCursor,
+								onUpload: () => {}
+							})
+						}
+					]
+				: []),
 			{
 				char: ':',
 				allowSpaces: false,

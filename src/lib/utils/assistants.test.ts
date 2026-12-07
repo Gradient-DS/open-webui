@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
 	defaultLLMId,
+	assistantDefaultLLMId,
 	effectiveCapabilities,
+	SWITCHABLE_CAPABILITIES,
 	effectiveModel,
 	isAssistant,
 	isLLM,
+	pickableLLMId,
+	pickableLLMs,
 	resolveAssistant,
-	splitSelection
+	splitSelection,
+	urlChoosesLLM
 } from './assistants';
 
 const llm = {
@@ -59,13 +64,21 @@ describe('effectiveCapabilities', () => {
 	});
 	it.each([
 		[{}, {}, undefined],
-		[{ web_search: true }, {}, true],
-		[{}, { web_search: false }, false],
-		[{ web_search: false }, { web_search: true }, true],
-		[{ web_search: true }, { web_search: false }, false]
+		[{ citations: true }, {}, true],
+		[{}, { citations: false }, false],
+		[{ citations: false }, { citations: true }, true],
+		[{ citations: true }, { citations: false }, false]
 	])('uses explicit assistant choices for other keys', (base, override, expected) => {
-		expect(effectiveCapabilities(base, override).web_search).toBe(expected);
+		expect(effectiveCapabilities(base, override).citations).toBe(expected);
 	});
+	it.each(SWITCHABLE_CAPABILITIES)(
+		'%s follows the LLM: the assistant sets a starting state, not a limit',
+		(key) => {
+			expect(effectiveCapabilities({}, { [key]: false })[key]).toBeUndefined();
+			expect(effectiveCapabilities({ [key]: true }, { [key]: false })[key]).toBe(true);
+			expect(effectiveCapabilities({ [key]: false }, { [key]: true })[key]).toBe(false);
+		}
+	);
 	it('accepts absent capability maps', () =>
 		expect(effectiveCapabilities(null)).toEqual({ vision: true }));
 });
@@ -179,5 +192,99 @@ describe('resolveAssistant', () => {
 	});
 	it('refuses an LLM name', () => {
 		expect(resolveAssistant('GPU', models)).toBeUndefined();
+	});
+});
+
+describe('models for an assistant that uses tools', () => {
+	const catalog = (id: string, tools: string) => ({
+		id,
+		owned_by: 'soev',
+		info: { meta: { soev: { capabilities: { tools } } } }
+	});
+	const plain = catalog('plain', 'unsupported');
+	const capable = catalog('capable', 'supported');
+	const unmeasured = catalog('unmeasured', 'unknown');
+	const helper = (meta: object) => ({ id: 'helper', info: { base_model_id: 'plain', meta } });
+	const all = [plain, capable, unmeasured];
+
+	it.each([
+		{ defaultFeatureIds: ['document_writer'] },
+		{ defaultFeatureIds: ['web_search'] },
+		{ toolIds: ['server:mcp:files'] },
+		{ knowledge: [{ id: 'kb' }] }
+	])('leaves out a model without tool support for %o', (meta) => {
+		expect(pickableLLMs(all, helper(meta)).map((model) => model.id)).toEqual([
+			'capable',
+			'unmeasured'
+		]);
+	});
+
+	it.each([null, helper({}), helper({ defaultFeatureIds: ['image_generation'] })])(
+		'offers every model without a tool-using assistant',
+		(assistant) => {
+			expect(pickableLLMs(all, assistant)).toEqual(all);
+		}
+	);
+
+	it('replaces a selected model that cannot call tools with the preferred one that can', () => {
+		const tooled = helper({ defaultFeatureIds: ['document_writer'] });
+		expect(pickableLLMId('plain', all, tooled, ['plain', 'unmeasured'])).toBe('unmeasured');
+		expect(pickableLLMId('plain', all, tooled)).toBe('capable');
+		expect(pickableLLMId('capable', all, tooled)).toBe('capable');
+		expect(pickableLLMId('plain', all, null)).toBe('plain');
+		expect(pickableLLMId('plain', [plain], tooled)).toBe('');
+	});
+});
+
+// [Gradient] The default only seeds a newly activated assistant in an untouched empty chat.
+describe('assistant default LLM', () => {
+	const available = [
+		{ id: 'plain', info: { meta: { soev: { capabilities: { tools: 'unsupported' } } } } },
+		{ id: 'capable' },
+		assistant
+	];
+	const helper = (meta: object) => ({ id: 'helper', info: { base_model_id: 'plain', meta } });
+	const initial = { emptyChat: true, explicitModel: false, selectionLocked: false };
+	it('uses an available default without changing inputs', () => {
+		const selected = helper({ defaultModelId: 'capable' });
+		const before = structuredClone([available, selected]);
+		expect(assistantDefaultLLMId(available, selected, initial)).toBe('capable');
+		expect([available, selected]).toEqual(before);
+	});
+	it.each([
+		{ ...initial, emptyChat: false },
+		{ ...initial, explicitModel: true },
+		{ ...initial, selectionLocked: true }
+	])('does not replace a chosen or saved model: %o', (context) => {
+		expect(
+			assistantDefaultLLMId(available, helper({ defaultModelId: 'capable' }), context)
+		).toBeUndefined();
+	});
+	it.each([
+		{},
+		{ defaultModelId: '' },
+		{ defaultModelId: 'deleted' },
+		{ defaultModelId: 'helper' },
+		{ defaultModelId: 'plain', toolIds: ['tool'] }
+	])('keeps current behaviour for an absent or unpickable default: %o', (meta) => {
+		expect(assistantDefaultLLMId(available, helper(meta), initial)).toBeUndefined();
+	});
+	it('has no default without an assistant or accessible models', () => {
+		expect(assistantDefaultLLMId(available, null, initial)).toBeUndefined();
+		expect(
+			assistantDefaultLLMId([], helper({ defaultModelId: 'capable' }), initial)
+		).toBeUndefined();
+	});
+});
+
+describe('urlChoosesLLM', () => {
+	it.each([
+		['', false],
+		['model=helper', false],
+		['model=gpu', true],
+		['models=helper,gpu', true],
+		['model=deleted', false]
+	])('%s -> %s', (query, expected) => {
+		expect(urlChoosesLLM(new URLSearchParams(query), models)).toBe(expected);
 	});
 });

@@ -273,7 +273,7 @@ def test_ambiguous_refusal_probes_once_and_records_handler_entry(monkeypatch, pr
 
     monkeypatch.setattr(requests.Session, 'send', send)
     with AttackClient('http://app', token='jwt') as client:
-        for path in ['/api/v1/knowledge/create', '/api/v1/skills/create']:
+        for path in ['/api/v1/knowledge/create', '/api/v1/prompts/create']:
             if probe_status == 200:
                 assert entered_the_handler(client.request('POST', path, json={}))
             else:

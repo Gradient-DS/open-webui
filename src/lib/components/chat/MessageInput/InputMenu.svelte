@@ -514,6 +514,7 @@
 	};
 
 	const loadSkills = async (query = skillQuery) => {
+		if (!isFeatureEnabled('skills')) return;
 		const requestId = ++skillRequestId;
 		const q = query.trim();
 		searchedSkillQuery = query;

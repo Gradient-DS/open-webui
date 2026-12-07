@@ -10,7 +10,7 @@ from openapi_surface import query_parameters, writable_string_fields
 
 REPO = Path(__file__).resolve().parents[4]
 WAIVERS = REPO / 'security/derivation-coverage.toml'
-# The product exposes 302 five-method operations and 305 across all HTTP methods.
+# The product exposes 287 five-method operations and 290 across all HTTP methods.
 # Derive all methods; GET/HEAD/OPTIONS bodies are deliberately excluded from string writes.
 FIVE_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
 OPENAPI_METHODS = FIVE_METHODS | {'head', 'options', 'trace'}
@@ -31,8 +31,8 @@ def surface():
 def test_operation_scope(surface):
     operations, _, _ = surface
     five_method_routes = [route for route in operations if route.split(' ', 1)[0].lower() in FIVE_METHODS]
-    assert (len(five_method_routes), len(operations)) == (302, 305), (
-        f'Expected 302 five-method operations / 305 total including HEAD and OPTIONS; '
+    assert (len(five_method_routes), len(operations)) == (287, 290), (
+        f'Expected 287 five-method operations / 290 total including HEAD and OPTIONS; '
         f'measured {len(five_method_routes)} / {len(operations)}.'
     )
 
@@ -69,8 +69,8 @@ def test_derived_counts(surface):
     operations, fields, queries = surface
     body_counts = (sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values())))
     query_counts = (sum(bool(names) for names in queries.values()), sum(map(len, queries.values())))
-    assert body_counts == (94, 936), (
-        f'Expected 94 routes / 936 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
+    assert body_counts == (87, 914), (
+        f'Expected 87 routes / 914 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
     )
     # TaskTurnRequest validates language; message_id only feeds the retry hash.
     for task in ('auto', 'emoji', 'follow_up', 'moa', 'queries', 'tags', 'title'):
@@ -84,22 +84,23 @@ def test_derived_counts(surface):
         'threads[].thread_id',
         'threads[].versions[]',
     ]
-    assert query_counts == (36, 79), (
-        f'Expected 36 routes / 79 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
+    assert query_counts == (33, 73), (
+        f'Expected 33 routes / 73 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
     )
 
 
 def test_derivation_cannot_silently_collapse(surface):
     _, fields, queries = surface
     # Initial committed surface: 139 body routes / 1846 fields, with floor margins 10 / 231.
-    # Product retirement removed exactly 43 body routes / 902 fields; retain those margins.
+    # Product retirement removed exactly 43 body routes / 902 fields, standalone skills another
+    # 7 / 22; retain those margins.
     routes, strings = sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values()))
-    assert routes >= 139 - 43 - 10 and strings >= 1846 - 902 - 231, (
+    assert routes >= 139 - 43 - 7 - 10 and strings >= 1846 - 902 - 22 - 231, (
         f'Derivation collapsed: {routes} routes / {strings} writable string fields'
     )
-    # Query retirement: 1 routes / 1 fields; original margins remain 9 / 10.
+    # Query retirement: 1 routes / 1 fields, standalone skills 3 / 6; original margins remain 9 / 10.
     routes, strings = sum(bool(names) for names in queries.values()), sum(map(len, queries.values()))
-    assert routes >= 36 - 1 - 9 and strings >= 78 - 1 - 10, (
+    assert routes >= 36 - 1 - 3 - 9 and strings >= 78 - 1 - 6 - 10, (
         f'Query derivation collapsed: {routes} routes / {strings} string query parameters'
     )
 
@@ -222,9 +223,8 @@ def test_shared_mailbox_surface_keeps_all_methods_and_the_address_field(surface)
 def test_file_upload_metadata_authority_is_explicit(surface):
     operations, _, _ = surface
     description = operations['POST /api/v1/files/']['description']
-    assert all(
-        field in description for field in ('metadata.skill_id', 'metadata.skill_path', 'write authority', 'atomic')
-    )
+    assert 'Documents relay directly to the platform' in description
+    assert 'skill' not in description
     for route in ('GET /api/v1/files/{id}/content', 'GET /api/v1/files/{id}/content/{file_name}'):
         assert 'description' in operations[route]
 

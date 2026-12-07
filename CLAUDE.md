@@ -103,10 +103,11 @@ behaviour. Never exempt a route or loosen an assertion to make a count match. Us
 
 The product no longer offers local credential login/MFA, OWUI RAG/web loaders,
 inference proxies, custom tools/functions/tool servers, local retention workers,
-image generation controls, channels, user webhooks or browser code execution. Upstream source
+image generation controls, channels, user webhooks, browser code execution or standalone skills
+(assistants replace them). Upstream source
 remains behind the fork's mount/UI boundaries; do not restore a route or control
 merely because its implementation remains. Platform search, cloud connections,
-voice, scheduled automations/calendar, skills and workspace/sandboxes stay.
+voice, scheduled automations/calendar, assistants and workspace/sandboxes stay.
 Jupyter execution and the code editor's Python formatter stay independent of the
 retired browser interpreter. Exact route removals, retained config dependencies
 and validation are in [docs/dead-features-removal.md](docs/dead-features-removal.md).
@@ -302,6 +303,16 @@ ui.composerTools user settings for new chats. Model defaults seed only unsaved c
 loading a chat or changing models never overwrites explicit preferences. Feature gates
 control request availability without rewriting saved choices; unavailable selected
 features remain disabled in the + menu. Tool/skill/filter selections use the same snapshot.
+
+An assistant sets the starting state of every new chat with it (`setDefaults` in `Chat.svelte`): the
+functionalities in its `defaultFeatureIds` and its tools and default filters are on, everything else off,
+whatever the user's own `ui.composerTools` says. Picking or removing an assistant before the first message sets the
+state again. After that the user switches anything as usual; choices made with an assistant active are stored on the
+chat only and never written to `ui.composerTools`.
+
+An assistant that uses tools (a tool functionality in `defaultFeatureIds`, `toolIds` or knowledge) runs only on a
+model that can call them (`pickableLLMs` in `utils/assistants.ts`): the picker leaves out catalog models whose
+`meta.soev.capabilities.tools` is `unsupported`, and a selected one makes way for the default model that can.
 
 Mail shares ui.composerTools/chat.features persistence with every composer feature,
 including the initial message. Search statuses retain structured order/from/to/cc

@@ -17,7 +17,6 @@ from open_webui.config import (
     FEATURE_PLAYGROUND,
     FEATURE_PROMPTS,
     FEATURE_READ_ALOUD,
-    FEATURE_SKILLS,
     FEATURE_SYSTEM_PROMPT,
     FEATURE_TERMINAL_SERVERS,
     FEATURE_VOICE,
@@ -67,7 +66,8 @@ FEATURE_FLAGS: dict[Feature, bool] = {
     'knowledge': FEATURE_KNOWLEDGE,
     'prompts': FEATURE_PROMPTS,
     'tools': False,
-    'skills': FEATURE_SKILLS,
+    # [Gradient] Standalone skills are retired; assistants replace them.
+    'skills': False,
     'tool_servers': False,
     'terminal_servers': FEATURE_TERMINAL_SERVERS,
     'builtin_tools': False,
@@ -91,7 +91,7 @@ def is_feature_enabled(feature: Feature) -> bool:
 async def feature_enabled(feature: str, legacy: bool | list[str] | None = None) -> bool | list[str]:
     from open_webui.soev import product_config
 
-    if feature in {'tools', 'tool_servers', 'builtin_tools', 'browser_code_execution'}:
+    if feature in {'tools', 'skills', 'tool_servers', 'builtin_tools', 'browser_code_execution'}:
         return False
     if product_config.v2_enabled():
         return await product_config.get(f'feature.{feature}')

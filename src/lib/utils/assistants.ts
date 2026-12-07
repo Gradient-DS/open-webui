@@ -7,7 +7,15 @@ export type AssistantModel = {
 	owned_by?: string;
 	info?: {
 		base_model_id?: string | null;
-		meta?: { capabilities?: object | null; hidden?: boolean };
+		meta?: {
+			capabilities?: object | null;
+			hidden?: boolean;
+			defaultFeatureIds?: string[];
+			defaultModelId?: string;
+			toolIds?: string[];
+			knowledge?: unknown[];
+			soev?: { capabilities?: { tools?: string } | null } | null;
+		};
 		params?: object;
 	};
 };
@@ -29,12 +37,29 @@ export const resolveAssistant = <T extends AssistantModel>(
 	return models.find((model) => isAssistant(model) && model.name === query);
 };
 
+/**
+ * Functionalities a user switches per chat. An assistant's choice for these is the starting
+ * state of a chat with it (`defaultFeatureIds`), never a limit: only the LLM decides what can run.
+ */
+export const SWITCHABLE_CAPABILITIES = [
+	'web_search',
+	'image_generation',
+	'code_interpreter',
+	'document_writer',
+	'live_documents',
+	'live_mail'
+];
+
 export const effectiveCapabilities = (
 	llmCaps?: object | null,
 	assistantCaps?: object | null
 ): Capabilities => {
 	const base = (llmCaps ?? {}) as Capabilities;
-	const override = (assistantCaps ?? {}) as Capabilities;
+	const override = Object.fromEntries(
+		Object.entries((assistantCaps ?? {}) as Capabilities).filter(
+			([key]) => !SWITCHABLE_CAPABILITIES.includes(key)
+		)
+	);
 	return {
 		...base,
 		...override,
@@ -100,3 +125,70 @@ export const defaultLLMId = (models: AssistantModel[], preferredIds: string[] = 
 	preferredIds.find((id) => models.some((model) => model.id === id && isLLM(model))) ??
 	models.find((model) => isLLM(model) && !model.info?.meta?.hidden)?.id ??
 	'';
+
+/** Functionalities the agent runs as tool calls. */
+const TOOL_FEATURES = ['web_search', 'document_writer', 'live_documents', 'live_mail'];
+
+/** Whether the assistant has anything the agent can only do with tool calls. */
+export const usesTools = (assistant?: AssistantModel | null): boolean => {
+	const meta = assistant?.info?.meta;
+	return (
+		(meta?.defaultFeatureIds ?? []).some((id) => TOOL_FEATURES.includes(id)) ||
+		(meta?.toolIds ?? []).length > 0 ||
+		(meta?.knowledge ?? []).length > 0
+	);
+};
+
+/** The agent's own rule: only a model the catalog marks `unsupported` gets no tools. */
+export const supportsTools = (model?: AssistantModel | null): boolean =>
+	model?.info?.meta?.soev?.capabilities?.tools !== 'unsupported';
+
+/** The LLMs the picker offers: with an assistant that uses tools, only those that can call them. */
+export const pickableLLMs = <T extends AssistantModel>(
+	models: T[],
+	assistant?: AssistantModel | null
+): T[] => {
+	const llms = models.filter(isLLM);
+	return usesTools(assistant) ? llms.filter(supportsTools) : llms;
+};
+
+/** The selected LLM, or the default pickable one when the assistant's tools rule it out. */
+export const pickableLLMId = (
+	id: string,
+	models: AssistantModel[],
+	assistant?: AssistantModel | null,
+	preferredIds: string[] = []
+): string => {
+	const pickable = pickableLLMs(models, assistant);
+	if (id && !isLLM(models.find((model) => model.id === id))) return id;
+	if (pickable.some((model) => model.id === id)) return id;
+	return defaultLLMId(pickable, preferredIds);
+};
+
+/**
+ * Whether the URL's `model`/`models` parameter names an LLM. A link to an assistant alone
+ * (`/?model=<assistant id>`, as the sidebar and the assistants list use) chooses no LLM.
+ */
+export const urlChoosesLLM = (params: URLSearchParams, models: AssistantModel[]): boolean =>
+	(params.get('models') || params.get('model') || '')
+		.split(',')
+		.some((id) => isLLM(models.find((model) => model.id === id)));
+
+// [Gradient] Only the initial assistant activation may choose an LLM for the chat.
+export const assistantDefaultLLMId = (
+	models: AssistantModel[],
+	assistant: AssistantModel | null | undefined,
+	{
+		emptyChat,
+		explicitModel,
+		selectionLocked
+	}: {
+		emptyChat: boolean;
+		explicitModel: boolean;
+		selectionLocked: boolean;
+	}
+): string | undefined => {
+	if (!emptyChat || explicitModel || selectionLocked) return undefined;
+	const id = assistant?.info?.meta?.defaultModelId;
+	return id && pickableLLMs(models, assistant).some((model) => model.id === id) ? id : undefined;
+};

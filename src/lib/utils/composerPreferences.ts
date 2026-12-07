@@ -9,7 +9,6 @@ const featureKeys = {
 	documentWriterEnabled: 'document_writer',
 	selectedToolIds: 'tool_ids',
 	selectedToolSourceIds: 'tool_source_ids',
-	selectedSkillIds: 'skill_ids',
 	selectedFilterIds: 'filter_ids'
 } as const;
 
@@ -22,7 +21,6 @@ export type ComposerPreferences = {
 	documentWriterEnabled: boolean;
 	selectedToolIds: string[];
 	selectedToolSourceIds: string[];
-	selectedSkillIds: string[];
 	selectedFilterIds: string[];
 };
 
@@ -40,7 +38,6 @@ export function composerPreferences(
 		documentWriterEnabled: values.documentWriterEnabled ?? false,
 		selectedToolIds: [...(values.selectedToolIds ?? [])],
 		selectedToolSourceIds: [...(saved.selectedToolSourceIds ?? [])],
-		selectedSkillIds: [...(values.selectedSkillIds ?? [])],
 		selectedFilterIds: [...(values.selectedFilterIds ?? [])]
 	};
 }
