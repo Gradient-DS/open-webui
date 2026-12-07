@@ -454,11 +454,11 @@
 							itemLabel={fileKind(current.file) === 'PPTX' ? $i18n.t('Slide') : $i18n.t('Page')}
 							listLabel={fileKind(current.file) === 'PPTX' ? $i18n.t('Slides') : $i18n.t('Pages')}
 						/>
-					{:else if current.file.pages === 0 && isHtmlPage(current.file)}
+					{:else if current.file.pages.length === 0 && isHtmlPage(current.file)}
 						<DeliveredHtmlFrame file={current.file} />
-					{:else if current.file.pages === 0 && isTextPreview(current.file)}
+					{:else if current.file.pages.length === 0 && isTextPreview(current.file)}
 						<DeliveredTextPreview file={current.file} />
-					{:else if current.file.pages === 0}
+					{:else if current.file.pages.length === 0}
 						<p class="m-auto text-xs text-gray-500 dark:text-gray-400">
 							{$i18n.t('No preview available. Download the file to open it.')}
 						</p>
