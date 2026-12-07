@@ -71,10 +71,17 @@ export const sendMeetingInput = (token: string, id: string, input: MeetingInput)
 export const deleteMeeting = (token: string, id: string) =>
 	request<void>(token, `/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
-export const uploadMeetingAudio = (token: string, audio: Blob, name: string, threadId: string) =>
+/** Uploads one audio object to the meeting's thread; `continues` names the upload whose bytes this one follows. */
+export const uploadMeetingAudio = (
+	token: string,
+	audio: Blob,
+	name: string,
+	threadId: string,
+	continues?: string
+) =>
 	request<Record<string, unknown>>(
 		token,
-		`/audio?name=${encodeURIComponent(name)}&thread_id=${encodeURIComponent(threadId)}`,
+		`/audio?name=${encodeURIComponent(name)}&thread_id=${encodeURIComponent(threadId)}${continues ? `&continues=${encodeURIComponent(continues)}` : ''}`,
 		{
 			method: 'POST',
 			body: audio,

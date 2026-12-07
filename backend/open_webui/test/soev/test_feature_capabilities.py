@@ -54,6 +54,7 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     monkeypatch.setattr(main, 'AGENT_API_ENABLED', True)
     chat_http.product_config['values']['feature.meetings'] = enabled
     monkeypatch.setattr(main, 'MEETING_DEFAULT_LANGUAGE', 'en')
+    monkeypatch.setattr(main, 'MEETING_MAX_MINUTES', 90)
     monkeypatch.setattr(main, 'decode_token', lambda token: {'id': 'alice'})
     monkeypatch.setattr(main, 'is_valid_token', AsyncMock(return_value=True))
     alice = SimpleNamespace(id='alice', role='user', person_id='platform:user:00000000-0000-4000-8000-0000000000a1')
@@ -83,6 +84,7 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     assert bool(result['features']['enable_onedrive_integration']) is present
     assert result['features']['feature_agent_api_enabled'] is True
     assert result['features']['meeting_default_language'] == 'en'
+    assert result['features']['meeting_max_minutes'] == 90
     assert result['default_models'] == 'tutorial'
     assert saved['live_documents.enable'] is enabled
 

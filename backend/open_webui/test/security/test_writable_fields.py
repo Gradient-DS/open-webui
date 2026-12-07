@@ -84,8 +84,8 @@ def test_derived_counts(surface):
         'threads[].thread_id',
         'threads[].versions[]',
     ]
-    assert query_counts == (36, 78), (
-        f'Expected 36 routes / 78 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
+    assert query_counts == (36, 79), (
+        f'Expected 36 routes / 79 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
     )
 
 

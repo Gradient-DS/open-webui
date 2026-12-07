@@ -87,6 +87,7 @@ from open_webui.config import (
     FEATURE_VOICE,
     FEATURE_VOICE_CALL,
     MEETING_DEFAULT_LANGUAGE,
+    MEETING_MAX_MINUTES,
     FRONTEND_BUILD_DIR,
     IFRAME_CSP,
     # [Gradient] typed-KB file limit
@@ -2388,6 +2389,7 @@ async def get_app_config(request: Request):
                     'feature_meetings': await feature_enabled('meetings', FEATURE_MEETINGS)
                     and await capabilities.has(capabilities.MEETINGS),
                     'meeting_default_language': MEETING_DEFAULT_LANGUAGE,  # [Gradient]
+                    'meeting_max_minutes': MEETING_MAX_MINUTES,  # [Gradient]
                     'feature_system_prompt': await feature_enabled('system_prompt', FEATURE_SYSTEM_PROMPT),
                     'feature_models': await feature_enabled('models', FEATURE_MODELS),
                     'feature_model_meters': await feature_enabled('model_meters', FEATURE_MODEL_METERS),
