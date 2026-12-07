@@ -945,7 +945,8 @@
 	$: showWorkspaceButton =
 		selectedModelIds.length > 0 &&
 		selectedModelIds.length === workspaceCapableModels.length &&
-		$config?.features?.enable_sandbox === true;
+		$config?.features?.enable_sandbox === true &&
+		$_user?.permissions?.features?.sandbox === true;
 	$: if (!showWorkspaceButton) workspaceEnabled = false;
 	// [Gradient] An assistant with Workspace on keeps it on in every chat with it, reloads and retries included.
 	// Other assistants only set the starting state.
@@ -954,11 +955,11 @@
 		workspaceEnabled = true;
 	}
 	// [Gradient] Why Workspace cannot run here, shown when the assistant needs it: without this the
-	// switch is simply missing and the chat looks as if Workspace were on. Whether this person may use the
-	// sandbox is the platform's decision per turn, so the composer cannot say that one.
+	// switch is simply missing and the chat looks as if Workspace were on. The tenant's switch and this
+	// person's permission count as not available; the platform's own decision per turn cannot be shown here.
 	$: workspaceBlockedReason = showWorkspaceButton
 		? ''
-		: $config?.features?.enable_sandbox !== true
+		: $config?.features?.enable_sandbox !== true || $_user?.permissions?.features?.sandbox !== true
 			? 'Workspace is not available in this environment.'
 			: 'The selected model does not support Workspace. Choose another model.';
 	$: workspaceMissing = assistantNeedsWorkspace && !showWorkspaceButton;

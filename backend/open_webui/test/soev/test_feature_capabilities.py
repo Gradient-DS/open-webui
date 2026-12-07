@@ -27,14 +27,14 @@ async def test_live_tool_admission(monkeypatch, platform_capabilities, feature, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('present', [False, True])
-async def test_sandbox_admission_follows_the_platform_capability(monkeypatch, platform_capabilities, present):
+async def test_sandbox_offer_follows_the_platform_capability(monkeypatch, platform_capabilities, present):
     monkeypatch.setattr(config, 'SOEV_API_URL', 'https://soev.invalid')
     monkeypatch.setattr(env, 'AGENT_API_ENABLED', True)
     if present:
         platform_capabilities.add(capabilities.SANDBOX)
-    assert await agent_v2._sandbox_allowed() is present
+    assert await agent_v2._sandbox_offered() is present
     monkeypatch.setattr(env, 'AGENT_API_ENABLED', False)
-    assert not await agent_v2._sandbox_allowed()
+    assert not await agent_v2._sandbox_offered()
 
 
 @pytest.mark.asyncio
@@ -75,6 +75,7 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     saved = {
         'live_mail.enable': enabled,
         'live_documents.enable': enabled,
+        'sandbox.enable': enabled,
         'onedrive.enable': True,
         'onedrive.enable_business': enabled,
         'onedrive.enable_personal': enabled,
@@ -92,11 +93,15 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
         }
     )
     result = await main.get_app_config(request)
-    for flag in ['enable_live_mail', 'enable_live_documents', 'feature_meetings', 'enable_onedrive_business']:
+    for flag in [
+        'enable_live_mail',
+        'enable_live_documents',
+        'enable_sandbox',
+        'feature_meetings',
+        'enable_onedrive_business',
+    ]:
         assert bool(result['features'][flag]) is (present and enabled)
     assert bool(result['features']['enable_onedrive_integration']) is present
-    # The sandbox has no tenant switch: the platform's capability alone offers it.
-    assert result['features']['enable_sandbox'] is present
     assert result['features']['feature_agent_api_enabled'] is True
     assert result['features']['meeting_default_language'] == 'en'
     assert result['features']['meeting_max_minutes'] == 90

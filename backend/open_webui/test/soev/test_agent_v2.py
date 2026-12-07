@@ -1493,7 +1493,7 @@ async def test_the_web_search_control_sends_its_state_on_every_turn(chat: Chat, 
     ids=['always', 'auto', 'off', 'no-features'],
 )
 def test_tools_maps_the_web_search_features_to_tool_states(features: dict | None, state: str) -> None:
-    assert agent_v2._tools({'features': features}, True, False, False, False) == {
+    assert agent_v2._tools({'features': features}, True, False, False, False, False) == {
         'tools': {**WEB_SEARCH_OFF, 'web_search': state, 'fetch': 'off' if state == 'off' else 'auto'}
     }
 
@@ -1501,7 +1501,7 @@ def test_tools_maps_the_web_search_features_to_tool_states(features: dict | None
 @pytest.mark.parametrize('state', ['off', 'auto', 'required', 'unexpected', True, None])
 @pytest.mark.parametrize('allowed', [False, True])
 def test_live_document_states_are_gated_on_the_server(state, allowed):
-    tools = agent_v2._tools({'features': {'live_documents': state}}, False, allowed, False, False)['tools']
+    tools = agent_v2._tools({'features': {'live_documents': state}}, False, allowed, False, False, False)['tools']
     expected = state if allowed and state in ('auto', 'required') else 'off'
     assert tools == {
         **WEB_SEARCH_OFF,
@@ -1544,7 +1544,7 @@ async def test_live_document_tools_follow_collection_setup(
 
 @pytest.mark.parametrize('features', [{'web_search': True, 'web_search_required': True}, {'web_search': True}])
 def test_tools_sends_off_when_owui_does_not_allow_web_search(features: dict) -> None:
-    assert agent_v2._tools({'features': features}, False, False, False, False) == {'tools': WEB_SEARCH_OFF}
+    assert agent_v2._tools({'features': features}, False, False, False, False, False) == {'tools': WEB_SEARCH_OFF}
 
 
 @pytest.mark.asyncio
@@ -3603,7 +3603,7 @@ def test_attach_status_binds_titles_from_hit_lists(hits, titles) -> None:
 @pytest.mark.parametrize('state', ['off', 'auto', 'required', 'unexpected', True, None])
 @pytest.mark.parametrize('allowed', [False, True])
 def test_mail_states_are_gated_on_the_server(state, allowed):
-    tools = agent_v2._tools({'features': {'live_mail': state}}, False, False, allowed, False)['tools']
+    tools = agent_v2._tools({'features': {'live_mail': state}}, False, False, allowed, False, False)['tools']
     expected = state if allowed and state in ('auto', 'required') else 'off'
     assert tools['search_mail'] == tools['read_mail'] == expected
     assert tools['search_live_documents'] == 'off'
@@ -4477,17 +4477,47 @@ async def test_a_delivered_file_naming_no_object_is_left_out(chat: Chat) -> None
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('workspace', [False, True])
+@pytest.mark.parametrize('allowed', [False, True])
 @pytest.mark.parametrize('offered', [False, True])
 async def test_the_workspace_switch_is_sent_only_where_the_platform_offers_a_sandbox(
-    chat: Chat, monkeypatch: pytest.MonkeyPatch, workspace: bool, offered: bool
+    chat: Chat, monkeypatch: pytest.MonkeyPatch, workspace: bool, allowed: bool, offered: bool
 ) -> None:
-    monkeypatch.setattr(agent_v2, '_sandbox_allowed', AsyncMock(return_value=offered))
+    monkeypatch.setattr(agent_v2, '_sandbox_offered', AsyncMock(return_value=offered))
+    monkeypatch.setattr(agent_v2, '_sandbox_allowed', AsyncMock(return_value=allowed))
     await chat.turn('question', 'a1', features={'workspace': workspace})
     tools = chat.mutations()[-1][1]['input']['tools']
     if offered:
-        assert tools == {**WEB_SEARCH_OFF, 'workspace_task': 'auto' if workspace else 'off'}
+        assert tools == {**WEB_SEARCH_OFF, 'workspace_task': 'auto' if workspace and allowed else 'off'}
     else:
         assert tools == WEB_SEARCH_OFF
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('enabled', 'role', 'permitted', 'allowed'),
+    [
+        (False, 'admin', True, False),
+        (True, 'admin', False, False),
+        (True, 'user', True, True),
+        (True, 'user', False, False),
+        (True, None, True, False),
+    ],
+    ids=['tenant-off', 'admin', 'user-permitted', 'user-denied', 'unknown-user'],
+)
+async def test_sandbox_allowed_needs_the_tenant_setting_and_the_users_permission(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, role: str | None, permitted: bool, allowed: bool
+) -> None:
+    async def config_get(key: str, default=None):
+        return {'sandbox.enable': enabled, 'user.permissions': {}}.get(key, default)
+
+    user = SimpleNamespace(id='u1', role=role) if role else None
+    monkeypatch.setattr(agent_v2.Config, 'get', config_get)
+    monkeypatch.setattr(agent_v2.Users, 'get_user_by_id', AsyncMock(return_value=user))
+    permission = AsyncMock(return_value=permitted)
+    monkeypatch.setattr(agent_v2, 'has_permission', permission)
+    assert await agent_v2._sandbox_allowed('u1') is allowed
+    if enabled and role:
+        assert permission.await_args.args[1] == 'features.sandbox'
 
 
 def test_an_original_workspace_attachment_has_no_parent():

@@ -2238,6 +2238,7 @@ async def get_app_config(request: Request):
         'onedrive.enable',
         'live_documents.enable',
         'live_mail.enable',
+        'sandbox.enable',
         'memories.enable',
         'ui.default_models',
         'ui.default_pinned_models',
@@ -2429,8 +2430,11 @@ async def get_app_config(request: Request):
                     'enable_live_documents': AGENT_API_ENABLED
                     and config.get('live_documents.enable')
                     and await capabilities.has(capabilities.LIVE_DOCUMENTS),
-                    # [Gradient] The platform offers the agent's sandbox; each person's use is decided per turn.
-                    'enable_sandbox': AGENT_API_ENABLED and await capabilities.has(capabilities.SANDBOX),
+                    # [Gradient] The platform offers the agent's sandbox and the tenant switched it on; each
+                    # person's use is decided per turn.
+                    'enable_sandbox': AGENT_API_ENABLED
+                    and config.get('sandbox.enable')
+                    and await capabilities.has(capabilities.SANDBOX),
                     'feature_agent_api_enabled': AGENT_API_ENABLED,  # [Gradient]
                     'enable_welcome_message': config.get('ui.enable_welcome_message'),  # [Gradient]
                     'whats_new_models': WHATS_NEW_MODELS,  # [Gradient]

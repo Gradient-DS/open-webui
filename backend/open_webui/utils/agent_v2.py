@@ -966,11 +966,13 @@ def _tools(
     web_search_allowed: bool,
     live_documents_allowed: bool,
     live_mail_allowed: bool,
+    sandbox_offered: bool,
     sandbox_allowed: bool,
 ) -> dict[str, dict[str, str]]:
     """[Gradient] The turn's `tools` field, from the web search control. Uit is sent too, so the deployment's
     default never decides for the user, and so is every turn where OWUI does not allow web search. The sandbox
-    tool is named only where the platform offers a sandbox: elsewhere the agent has no such tool."""
+    tool is named only where the platform offers a sandbox (elsewhere the agent has no such tool), and is off
+    there as web search is when OWUI does not allow it."""
     features = metadata.get('features') or {}
     state = tool_state(metadata.get('features'), 'web_search') if web_search_allowed else 'off'
     documents = (metadata.get('features') or {}).get('live_documents') if live_documents_allowed else 'off'
@@ -991,21 +993,36 @@ def _tools(
             # [Gradient] The Workspace switch (feature id `workspace`, kept only for a model that can work in
             # the sandbox, main.py); off is sent too. The platform decides per person whether the turn gets one.
             **(
-                {sandbox_files.SANDBOX_TOOL: 'auto' if features.get('workspace') is True else 'off'}
-                if sandbox_allowed
+                {
+                    sandbox_files.SANDBOX_TOOL: (
+                        'auto' if sandbox_allowed and features.get('workspace') is True else 'off'
+                    )
+                }
+                if sandbox_offered
                 else {}
             ),
         }
     }
 
 
-async def _sandbox_allowed() -> bool:
+async def _sandbox_offered() -> bool:
     """[Gradient] Whether the platform offers the agent's sandbox (`/v1/capabilities`); a person's use of it is
     the platform's decision at turn mint (`sandbox:use`), as for web search."""
     from open_webui.env import AGENT_API_ENABLED
     from open_webui.soev import capabilities
 
     return AGENT_API_ENABLED and await capabilities.has(capabilities.SANDBOX)
+
+
+async def _sandbox_allowed(user_id: str) -> bool:
+    """[Gradient] `features` is client-supplied: the sandbox must be on for the tenant and the user's to use,
+    as web search is."""
+    if not await Config.get('sandbox.enable'):
+        return False
+    user = await Users.get_user_by_id(user_id)
+    if user is None:
+        return False
+    return await has_permission(user.id, 'features.sandbox', await Config.get('user.permissions'))
 
 
 async def _live_mail_allowed() -> bool:
@@ -2455,8 +2472,10 @@ async def _regenerated_input(
         tools.update(search_live_documents='off', list_live_folder='off', attach_live_document='off')
     if not await _live_mail_allowed():
         tools.update(search_mail='off', read_mail='off')
-    if not await _sandbox_allowed():
+    if not await _sandbox_offered():
         tools.pop(sandbox_files.SANDBOX_TOOL, None)
+    elif sandbox_files.SANDBOX_TOOL in tools and not await _sandbox_allowed(user.id):
+        tools[sandbox_files.SANDBOX_TOOL] = 'off'
     # [Gradient] Revalidate the saved selection; consent remains the platform's live decision.
     selection = selected_tool_sources(value.pop('tool_source_ids', None))
     if selection:
@@ -2509,12 +2528,14 @@ async def _sent(
     skipped = skipped_folders + skipped + attachments.pop('skipped', []) + skipped_texts + skipped_more_texts
     if skipped:
         turn.left_out(skipped)
+    sandbox_offered = await _sandbox_offered()
     tools = _tools(
         metadata,
         await _web_search_allowed(metadata['user_id']),
         await _live_documents_allowed(),
         await _live_mail_allowed(),
-        await _sandbox_allowed(),
+        sandbox_offered,
+        sandbox_offered and await _sandbox_allowed(metadata['user_id']),
     )
     notes = attachments.pop('attachment_notes', []) + _skipped_notes(skipped)
     collection = {}
