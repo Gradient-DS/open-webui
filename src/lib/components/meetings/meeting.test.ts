@@ -9,7 +9,9 @@ import {
 	groupByRange,
 	listMeetings,
 	liveParts,
-	meetingLanguage,
+	AUTO_LANGUAGE,
+	MEETING_LANGUAGES,
+	defaultMeetingLanguage,
 	matchesQuery,
 	meetingTimes,
 	metadataMarkdown,
@@ -394,10 +396,28 @@ describe('microphone choice', () => {
 		expect(micConstraints(null)).toMatchObject({ echoCancellation: true, noiseSuppression: true });
 	});
 
-	it('records in the UI language, else lets the transcriber detect it', () => {
-		expect(meetingLanguage('nl-NL')).toBe('nl');
-		expect(meetingLanguage('en')).toBe('en');
-		expect(meetingLanguage(undefined)).toBe('auto');
+	it('offers Dutch and English by their own names, next to automatic detection', () => {
+		expect(MEETING_LANGUAGES).toEqual([
+			{ code: 'nl', label: 'Nederlands' },
+			{ code: 'en', label: 'English' }
+		]);
+		expect(AUTO_LANGUAGE).toBe('auto');
+	});
+
+	it('preselects automatic detection unless the tenant names a default', () => {
+		expect(defaultMeetingLanguage(undefined)).toBe('auto');
+		expect(defaultMeetingLanguage('')).toBe('auto');
+		expect(defaultMeetingLanguage('auto')).toBe('auto');
+	});
+
+	it('preselects the tenant default when the form offers it', () => {
+		expect(defaultMeetingLanguage('nl')).toBe('nl');
+		expect(defaultMeetingLanguage(' EN ')).toBe('en');
+	});
+
+	it('never preselects a language the form does not offer', () => {
+		expect(defaultMeetingLanguage('tr')).toBe('auto');
+		expect(defaultMeetingLanguage('nl-NL')).toBe('auto');
 	});
 });
 
