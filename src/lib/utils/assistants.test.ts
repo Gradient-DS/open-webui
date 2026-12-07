@@ -3,6 +3,7 @@ import {
 	defaultLLMId,
 	assistantDefaultLLMId,
 	effectiveCapabilities,
+	SWITCHABLE_CAPABILITIES,
 	effectiveModel,
 	isAssistant,
 	isLLM,
@@ -62,13 +63,21 @@ describe('effectiveCapabilities', () => {
 	});
 	it.each([
 		[{}, {}, undefined],
-		[{ web_search: true }, {}, true],
-		[{}, { web_search: false }, false],
-		[{ web_search: false }, { web_search: true }, true],
-		[{ web_search: true }, { web_search: false }, false]
+		[{ citations: true }, {}, true],
+		[{}, { citations: false }, false],
+		[{ citations: false }, { citations: true }, true],
+		[{ citations: true }, { citations: false }, false]
 	])('uses explicit assistant choices for other keys', (base, override, expected) => {
-		expect(effectiveCapabilities(base, override).web_search).toBe(expected);
+		expect(effectiveCapabilities(base, override).citations).toBe(expected);
 	});
+	it.each(SWITCHABLE_CAPABILITIES)(
+		'%s follows the LLM: the assistant sets a starting state, not a limit',
+		(key) => {
+			expect(effectiveCapabilities({}, { [key]: false })[key]).toBeUndefined();
+			expect(effectiveCapabilities({ [key]: true }, { [key]: false })[key]).toBe(true);
+			expect(effectiveCapabilities({ [key]: false }, { [key]: true })[key]).toBe(false);
+		}
+	);
 	it('accepts absent capability maps', () =>
 		expect(effectiveCapabilities(null)).toEqual({ vision: true }));
 });

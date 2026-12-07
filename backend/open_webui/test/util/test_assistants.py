@@ -50,6 +50,19 @@ def test_other_capabilities_use_assistant_then_llm():
     }
 
 
+@pytest.mark.parametrize('llm', [None, False, True])
+@pytest.mark.parametrize('assistant', [None, False, True])
+@pytest.mark.parametrize(
+    'capability',
+    ['web_search', 'image_generation', 'code_interpreter', 'document_writer', 'live_documents', 'live_mail'],
+)
+def test_switchable_capabilities_follow_the_llm(capability, llm, assistant):
+    """A functionality the assistant leaves off can still be switched on in a chat with it."""
+    llm_caps = {} if llm is None else {capability: llm}
+    assistant_caps = {} if assistant is None else {capability: assistant}
+    assert effective_capabilities(llm_caps, assistant_caps).get(capability) is llm
+
+
 def test_composition_copies_dispatch_fields_and_assistant_metadata():
     """LLM dispatch identity survives while assistant features become effective."""
     assistant = row(
