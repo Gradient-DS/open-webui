@@ -96,11 +96,29 @@ const schedulePath = (knowledgeId: string, id: string) =>
 	`${knowledgePath(knowledgeId)}/schedules/${encodeURIComponent(id)}`;
 
 // [Gradient] No authorize_url: the user already holds a healthy connection of this provider,
-// which soev-api returns instead of creating another one.
-export const createConnection = (token: string, provider: CloudProvider) =>
+// which soev-api returns instead of creating another one. A personal MCP server (`mcp`) names
+// its server: the user holds one connection per server.
+export const createConnection = (token: string, provider: CloudProvider, serverId?: string) =>
 	request<
 		Omit<Authorization, 'authorize_url'> & { connection_id: string; authorize_url: string | null }
-	>(token, '/connections', 'POST', { provider });
+	>(
+		token,
+		'/connections',
+		'POST',
+		serverId === undefined ? { provider } : { provider, server_id: serverId }
+	);
+
+/** [Gradient] A personal MCP server: each person signs in to it with their own account. */
+export interface McpServer {
+	/** The server, as the External connections picker names it. */
+	id: string;
+	name: string;
+	sign_in: 'connected' | 'required';
+	/** The person's own connection: present while signed in and while a sign-in is needed again. */
+	connection_id: string | null;
+}
+export const listMcpServers = async (token: string) =>
+	(await request<{ servers: McpServer[] }>(token, '/mcp-servers')).servers;
 export const listConnections = (token: string) => request<Connection[]>(token, '/connections');
 export const getConnection = (token: string, id: string) =>
 	request<Connection>(token, connectionPath(id));

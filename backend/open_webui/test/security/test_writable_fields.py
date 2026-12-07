@@ -10,7 +10,7 @@ from openapi_surface import query_parameters, writable_string_fields
 
 REPO = Path(__file__).resolve().parents[4]
 WAIVERS = REPO / 'security/derivation-coverage.toml'
-# The product exposes 301 five-method operations and 304 across all HTTP methods.
+# The product exposes 302 five-method operations and 305 across all HTTP methods.
 # Derive all methods; GET/HEAD/OPTIONS bodies are deliberately excluded from string writes.
 FIVE_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
 OPENAPI_METHODS = FIVE_METHODS | {'head', 'options', 'trace'}
@@ -31,8 +31,8 @@ def surface():
 def test_operation_scope(surface):
     operations, _, _ = surface
     five_method_routes = [route for route in operations if route.split(' ', 1)[0].lower() in FIVE_METHODS]
-    assert (len(five_method_routes), len(operations)) == (301, 304), (
-        f'Expected 301 five-method operations / 304 total including HEAD and OPTIONS; '
+    assert (len(five_method_routes), len(operations)) == (302, 305), (
+        f'Expected 302 five-method operations / 305 total including HEAD and OPTIONS; '
         f'measured {len(five_method_routes)} / {len(operations)}.'
     )
 
@@ -45,6 +45,15 @@ def test_chat_share_access_has_no_writable_fields(surface, path):
     assert not fields.get(route)
     assert not queries.get(route)
     assert [(parameter['in'], parameter['name']) for parameter in operations[route]['parameters']] == [('path', 'id')]
+
+
+def test_a_personal_server_is_named_only_in_the_connection_body(surface):
+    """Connect names the personal MCP server it signs in to; the list of servers is a bodyless read."""
+    operations, fields, queries = surface
+    assert fields['POST /api/v1/cloud-sync/connections'] == ['provider', 'server_id']
+    route = 'GET /api/v1/cloud-sync/mcp-servers'
+    assert 'requestBody' not in operations[route] and 'parameters' not in operations[route]
+    assert not fields.get(route) and not queries.get(route)
 
 
 def test_conversation_read_has_no_client_selected_user_or_timestamp(surface):
@@ -60,8 +69,8 @@ def test_derived_counts(surface):
     operations, fields, queries = surface
     body_counts = (sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values())))
     query_counts = (sum(bool(names) for names in queries.values()), sum(map(len, queries.values())))
-    assert body_counts == (94, 935), (
-        f'Expected 94 routes / 935 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
+    assert body_counts == (94, 936), (
+        f'Expected 94 routes / 936 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
     )
     # TaskTurnRequest validates language; message_id only feeds the retry hash.
     for task in ('auto', 'emoji', 'follow_up', 'moa', 'queries', 'tags', 'title'):

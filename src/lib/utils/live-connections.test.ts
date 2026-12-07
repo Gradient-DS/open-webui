@@ -9,9 +9,12 @@ import {
 	liveDefaultState,
 	liveGranted,
 	liveGrants,
+	mcpSignInError,
+	openMcpSignIn,
 	prefetchLiveConnections,
 	prefetchLiveFamilies,
-	relinkPrompt
+	relinkPrompt,
+	signInToMcpServer
 } from './live-connections';
 vi.mock('$lib/apis/cloudSync', async (original) => ({
 	...(await original<typeof import('$lib/apis/cloudSync')>()),
@@ -427,4 +430,153 @@ it('does not begin reauthorization if the consent popup is blocked', async () =>
 		'Allow popups to connect your account'
 	);
 	expect(api.authorizeConnection).not.toHaveBeenCalled();
+});
+
+// [Gradient] Personal MCP servers (decision 55).
+const SERVER = '00000000-0000-4000-8000-0000000000aa';
+it('signs in to a personal server it has no connection to, through the trusted done page', async () => {
+	vi.mocked(api.createConnection).mockResolvedValue({
+		connection_id: 'conn-mcp',
+		authorize_url: 'https://idp.invalid/authorize'
+	});
+	vi.mocked(api.getConnection).mockResolvedValue({
+		id: 'conn-mcp',
+		source_kind: 'mcp',
+		lifecycle: 'enabled'
+	});
+	const opened = openMcpSignIn('Fictional Ledger');
+	expect(popup.document.write).toHaveBeenCalledWith(
+		expect.stringContaining('<title>Connecting to Fictional Ledger…</title>')
+	);
+	const pending = signInToMcpServer('session', { id: SERVER }, opened!);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(api.createConnection).toHaveBeenCalledWith('session', 'mcp', SERVER);
+	expect(api.authorizeConnection).not.toHaveBeenCalled();
+	expect(popup.location.href).toBe('https://idp.invalid/authorize');
+	receive({
+		origin: 'https://evil.invalid',
+		source: popup,
+		data: { type: 'soev_connect', connection: 'conn-mcp', result: 'pending' }
+	});
+	expect(api.getConnection).not.toHaveBeenCalled();
+	receive({
+		origin: 'https://app.invalid',
+		source: popup,
+		data: { type: 'soev_connect', connection: 'conn-mcp', result: 'pending' }
+	});
+	expect(await pending).toBe('conn-mcp');
+	expect(api.getConnection).toHaveBeenCalledWith('session', 'conn-mcp');
+	expect(popup.close).toHaveBeenCalled();
+});
+it("reconnects on the person's own connection instead of creating one", async () => {
+	vi.mocked(api.authorizeConnection).mockResolvedValue({
+		authorize_url: 'https://idp.invalid/again'
+	});
+	vi.mocked(api.getConnection).mockResolvedValue({
+		id: 'conn-own',
+		source_kind: 'mcp',
+		lifecycle: 'enabled'
+	});
+	const pending = signInToMcpServer(
+		'session',
+		{ id: SERVER, connection_id: 'conn-own' },
+		popup as never
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(api.authorizeConnection).toHaveBeenCalledWith('session', 'conn-own');
+	expect(api.createConnection).not.toHaveBeenCalled();
+	receive({
+		origin: 'https://app.invalid',
+		source: popup,
+		data: { type: 'soev_connect', connection: 'conn-own', result: 'pending' }
+	});
+	expect(await pending).toBe('conn-own');
+});
+it("signs in on a new connection when the person's own can no longer sign in", async () => {
+	vi.mocked(api.authorizeConnection).mockRejectedValue(
+		new api.CloudSyncError(422, 'invalid_field', 'Connection cannot start consent', 'lifecycle')
+	);
+	vi.mocked(api.createConnection).mockResolvedValue({
+		connection_id: 'conn-new',
+		authorize_url: 'https://idp.invalid/new'
+	});
+	vi.mocked(api.getConnection).mockResolvedValue({
+		id: 'conn-new',
+		source_kind: 'mcp',
+		lifecycle: 'enabled'
+	});
+	const pending = signInToMcpServer(
+		'session',
+		{ id: SERVER, connection_id: 'conn-expired' },
+		popup as never
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(api.authorizeConnection).toHaveBeenCalledWith('session', 'conn-expired');
+	expect(api.createConnection).toHaveBeenCalledWith('session', 'mcp', SERVER);
+	expect(popup.location.href).toBe('https://idp.invalid/new');
+	receive({
+		origin: 'https://app.invalid',
+		source: popup,
+		data: { type: 'soev_connect', connection: 'conn-new', result: 'pending' }
+	});
+	expect(await pending).toBe('conn-new');
+});
+it('keeps any other refused reconnect as its refusal', async () => {
+	vi.mocked(api.authorizeConnection).mockRejectedValue(
+		new api.CloudSyncError(503, 'service_unavailable', 'HTTP 503', 'mcp_sign_in:server_unavailable')
+	);
+	await expect(
+		signInToMcpServer('session', { id: SERVER, connection_id: 'conn-own' }, popup as never)
+	).rejects.toMatchObject({ constraint: 'mcp_sign_in:server_unavailable' });
+	expect(api.createConnection).not.toHaveBeenCalled();
+	expect(popup.close).toHaveBeenCalled();
+});
+it.each(['error', 'invalid'])('fails a sign-in the done page reports as %s', async (result) => {
+	vi.mocked(api.createConnection).mockResolvedValue({
+		connection_id: 'conn-mcp',
+		authorize_url: 'https://idp.invalid/authorize'
+	});
+	const pending = signInToMcpServer('session', { id: SERVER }, popup as never);
+	const rejected = expect(pending).rejects.toThrow('Provider connection failed');
+	await vi.advanceTimersByTimeAsync(0);
+	receive({
+		origin: 'https://app.invalid',
+		source: popup,
+		data: { type: 'soev_connect', connection: 'conn-mcp', result }
+	});
+	await rejected;
+	expect(api.getConnection).not.toHaveBeenCalled();
+	expect(popup.close).toHaveBeenCalled();
+});
+it('closes the popup when soev-api refuses to begin the sign-in', async () => {
+	vi.mocked(api.createConnection).mockRejectedValue(
+		new api.CloudSyncError(503, 'service_unavailable', 'HTTP 503', 'mcp_sign_in:issuer_mismatch')
+	);
+	await expect(signInToMcpServer('session', { id: SERVER }, popup as never)).rejects.toMatchObject({
+		constraint: 'mcp_sign_in:issuer_mismatch'
+	});
+	expect(popup.close).toHaveBeenCalled();
+	expect(popup.location.href).toBe('');
+});
+it('maps sign-in refusals to messages naming the server, never upstream detail', () => {
+	const refused = (status: number, code: string, constraint?: string) =>
+		new api.CloudSyncError(status, code, 'private upstream detail', constraint);
+	expect(
+		mcpSignInError(refused(503, 'service_unavailable', 'mcp_sign_in:server_unavailable'))
+	).toBe('{{name}} cannot be reached right now. Try again later.');
+	expect(
+		mcpSignInError(refused(503, 'service_unavailable', 'mcp_sign_in:metadata_not_found'))
+	).toBe('{{name}} cannot be reached right now. Try again later.');
+	for (const reason of ['issuer_mismatch', 'registration_missing', 'a_later_reason'])
+		expect(mcpSignInError(refused(503, 'service_unavailable', `mcp_sign_in:${reason}`))).toBe(
+			'Signing in to {{name}} is not set up correctly. Ask your administrator.'
+		);
+	expect(mcpSignInError(refused(404, 'not_found'))).toBe('{{name}} is no longer available.');
+	expect(mcpSignInError(new Error('Provider connection cancelled'))).toBe(
+		'Signing in to {{name}} was cancelled.'
+	);
+	expect(mcpSignInError(refused(422, 'invalid_field', 'lifecycle'))).toBe(
+		'Could not sign in to {{name}}.'
+	);
+	expect(mcpSignInError('anything')).toBe('Could not sign in to {{name}}.');
 });

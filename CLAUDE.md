@@ -163,6 +163,20 @@ an entry with its slides, new models and release-notes URL; a new slide also nee
 `openWebui.config.whatsNewModels` (`WHATS_NEW_MODELS`, `{"1.3": [catalog ids]}`; an empty list announces
 none); without it, the release's own `models` that the user can pick are shown. Both are announced by their id.
 
+## Personal MCP servers
+
+A personal MCP server is one each person signs in to with their own account. The picker (`/tool-sources`) carries
+`sign_in` (`connected` | `required`) on those entries only. Connected accounts lists them from
+`GET /cloud-sync/mcp-servers` (soev-api `GET /v1/mcp-servers` as the person; empty without the agent route) with
+Connect (`POST /cloud-sync/connections` `{provider: 'mcp', server_id}`), Reconnect (authorize the person's own
+`connection_id`; an expired one signs in on a new connection) and Disconnect, through the usual popup and done page
+(`signInToMcpServer` in `utils/live-connections.ts`). soev-api advertises no capability for them: the agent route
+keeps the generic connection routes open without a connection family. In the picker a `required` server shows
+Connect: picking it signs in (the popup belongs to `InputMenu`) and selects it once the picker says `connected`.
+A message naming a server the person is not signed in to is refused before the turn (`chat:tool_sources`, soev-api's
+sentence as detail): English shows that sentence, Dutch names the servers in its own (`agent_v2._sign_in_refusal`);
+both point at External connections in the + menu.
+
 ## Live document attachments
 
 `utils/agent_v2.py` registers every `attached-document` element of a root `tool_output`

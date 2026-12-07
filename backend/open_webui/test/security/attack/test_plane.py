@@ -57,7 +57,7 @@ def test_body_shapes_and_union_container_precedence(fields, expected):
 
 def test_body_builder_can_plant_each_derived_field():
     fields = plane.writable_string_fields(seeds.SPEC)
-    assert (len(fields), sum(map(len, fields.values()))) == (94, 935)
+    assert (len(fields), sum(map(len, fields.values()))) == (94, 936)
     for names in fields.values():
         for name in names:
             assert plane._contains(plane._body_for([name], 'hostile'), name, 'hostile'), name
@@ -271,7 +271,7 @@ def test_order_reads_then_writes_then_deletes_then_destructive():
         'DELETE /a',
         destructive,
     ]
-    assert len(plane.operations()) == 304
+    assert len(plane.operations()) == 305
     assert set(plane.operations()[-len(seeds.DESTRUCTIVE) :]) == seeds.DESTRUCTIVE.keys()
 
 
@@ -889,6 +889,27 @@ def test_soev_unconfigured_is_a_crash_in_drive_mode(monkeypatch):
     assert outcome.crashed
 
 
+def test_personal_server_list_is_a_bodyless_platform_read(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    path = '/api/v1/cloud-sync/mcp-servers'
+    route = f'GET {path}'
+    client = fake_client()
+    spec = {'paths': {path: {'get': seeds.SPEC['paths'][path]['get']}}}
+    assert 'requestBody' not in spec['paths'][path]['get'] and 'parameters' not in spec['paths'][path]['get']
+    assert route in seeds.ordinary_targets() and route not in seeds.DESTRUCTIVE
+    assert route in seeds.SOEV_BACKED
+    outcomes = plane.drive_every_route(client, {}, spec=spec)
+    client.request.assert_called_once_with('GET', path)
+    assert outcomes[route].entered
+
+
+def test_the_connection_control_stays_a_provider_connection_without_a_server():
+    """The schema's first provider drives the owner control; a personal server's id is optional, so none is sent."""
+    from .benign_requests import benign_request
+
+    assert benign_request('POST /api/v1/cloud-sync/connections', {}) == {'json': {'provider': 'onedrive'}}
+
+
 def test_conversation_versions_is_a_platform_owner_read(monkeypatch):
     monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
     path = '/api/v1/threads/{thread_id}/versions'
@@ -922,7 +943,7 @@ def test_conversation_mark_read_is_driven_as_a_bodyless_write(monkeypatch):
 
 
 def test_fanout_queries_extend_existing_reads_without_adding_routes():
-    assert len(plane.operations()) == 304
+    assert len(plane.operations()) == 305
     for path, name in [
         ('/api/v1/chats/', 'include_sidebar'),
         ('/api/v1/chats/list', 'include_sidebar'),
@@ -937,7 +958,7 @@ def test_fanout_queries_extend_existing_reads_without_adding_routes():
 
 def test_changed_file_routes_keep_the_same_plane_and_no_exemption():
     routes = set(plane.operations())
-    assert len(routes) == 304
+    assert len(routes) == 305
     assert {
         'POST /api/v1/files/',
         'GET /api/v1/files/{id}/content',
@@ -954,7 +975,7 @@ def test_changed_file_routes_keep_the_same_plane_and_no_exemption():
 
 def test_original_recovery_edit_refusal_and_skill_cleanup_do_not_remove_operations():
     routes = set(plane.operations())
-    assert len(routes) == 304
+    assert len(routes) == 305
     assert {
         'POST /api/v1/files/{id}/data/content/update',
         'GET /api/v1/files/{id}/content',

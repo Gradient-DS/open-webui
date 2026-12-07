@@ -1245,6 +1245,10 @@ _REFUSALS = {
             'Select another model or turn the tool off.'
         ),
         'chat:credential_not_live': 'Your access to the assistant has expired. Sign in again and retry.',
+        'chat:tool_sources': (
+            'The agent could not use the selected external connections ({detail}). '
+            'Change the selection and send your message again.'
+        ),
     },
     'nl': {
         'chat:model': 'De assistent kon model "{model}" niet gebruiken. Kies een ander model.',
@@ -1266,13 +1270,42 @@ _REFUSALS = {
             'Kies een ander model of zet het hulpmiddel uit.'
         ),
         'chat:credential_not_live': 'Je toegang tot de assistent is verlopen. Log opnieuw in en probeer het nog eens.',
+        'chat:tool_sources': (
+            'De assistent kon de gekozen externe koppelingen niet gebruiken ({detail}). '
+            'Pas de selectie aan en verstuur je bericht opnieuw.'
+        ),
     },
 }
+
+# [Gradient] A message chose a personal MCP server the person is not signed in to (decision 55). soev-api's detail
+# is the English sentence to show, naming the servers; Dutch names them in its own sentence.
+_SIGN_IN = re.compile(r'Sign in to (?P<names>.+) to use (?P<whose>its|their) tools\.')
+_SIGN_IN_REFUSALS = {
+    'en': '{detail} Connect under External connections in the + menu, then send your message again.',
+    'nl': (
+        'Log in bij {names} om de hulpmiddelen ervan te gebruiken. '
+        'Verbind onder Externe koppelingen in het + menu en verstuur je bericht daarna opnieuw.'
+    ),
+}
+
+
+def _sign_in_refusal(detail: str, dutch: bool) -> str | None:
+    match = _SIGN_IN.fullmatch(detail)
+    if match is None:
+        return None
+    names = match['names']
+    if dutch and match['whose'] == 'their':
+        head, _, last = names.rpartition(' and ')
+        names = f'{head} en {last}' if head else names
+    return _SIGN_IN_REFUSALS['nl' if dutch else 'en'].format(detail=detail, names=names)
 
 
 def _refusal(constraint: str, *, model: str | None, detail: str | None, language: str | None) -> str | None:
     """[Gradient] The localised reason for a refused turn, or None for a constraint without one."""
-    template = _REFUSALS['nl' if (language or '').lower().startswith('nl') else 'en'].get(constraint)
+    dutch = (language or '').lower().startswith('nl')
+    if constraint == 'chat:tool_sources' and detail and (sign_in := _sign_in_refusal(detail, dutch)):
+        return sign_in
+    template = _REFUSALS['nl' if dutch else 'en'].get(constraint)
     if template is None:
         return None
     if not detail:
