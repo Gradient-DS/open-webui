@@ -25,7 +25,17 @@ const ALLOWLIST_PREFIXES = ['@gradient-ds/'];
 // Security fixes too young for the cooldown: exact name@version, until the
 // date the version ages out. An entry past its expiry fails the run, so it is
 // deleted rather than left to exempt later versions by accident.
-const SECURITY_EXEMPTIONS = {};
+const SECURITY_EXEMPTIONS = {
+	'tar@8.0.2': {
+		reason:
+			'21 node-tar advisories fixed only in 8.x (GHSA-7c32-79xj-j3jp needs 8.0.2); see npm audit',
+		expires: '2026-12-13'
+	},
+	'cross-spawn@7.1.1': {
+		reason: 'GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f',
+		expires: '2026-12-13'
+	}
+};
 
 function parseArgs(argv) {
 	let lockfile = './package-lock.json';
