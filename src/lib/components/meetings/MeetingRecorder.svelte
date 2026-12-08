@@ -1,6 +1,7 @@
 <script lang="ts">
 	// [Gradient] Vergadering: records the whole meeting in memory and sends a live segment at the first
-	// pause after 20 s (45 s at most). Looks like the chat dictation pill (VoiceRecording.svelte).
+	// pause after 20 s (45 s at most). Shown as a status line, a large timer, the level bars of the chat
+	// dictation pill (VoiceRecording.svelte) and labelled buttons.
 	import { getContext, onDestroy, onMount, untrack } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
@@ -9,7 +10,6 @@
 	import { sendMeetingInput, uploadMeetingAudio } from '$lib/apis/meetings';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
-	import XMark from '$lib/components/icons/XMark.svelte';
 	import { config } from '$lib/stores';
 	import type { Capture } from './audio';
 	import { finishMeeting } from './finish';
@@ -28,12 +28,14 @@
 		MAX_RECORDING_MINUTES,
 		type RecorderLike
 	} from './recorder';
+	import { ACCENT } from './styles';
 
 	const i18n: Writable<i18nType> = getContext('i18n');
 
 	let {
 		meetingId,
 		capture,
+		title,
 		part = 1,
 		firstSeq = 1,
 		onFinished,
@@ -41,6 +43,8 @@
 	}: {
 		meetingId: string;
 		capture: Capture;
+		/** Shown in the status line. */
+		title: string;
 		/** This recorder session's part number; a resumed recording is part 2, 3, … */
 		part?: number;
 		/** The first live chunk seq, continuing an earlier part's numbering. */
@@ -53,8 +57,9 @@
 	let phase = $state<Phase>('recording');
 	let seconds = $state(0);
 	let showDiscard = $state(false);
-	let barCount = $state(120);
-	let levels = $state<number[]>(Array(120).fill(0));
+	// A fixed band of bars under the timer.
+	const BAR_COUNT = 48;
+	let levels = $state<number[]>(Array(BAR_COUNT).fill(0));
 
 	// One recorder per capture: the view remounts it for a new one.
 	const stream = untrack(() => capture.stream);
@@ -89,7 +94,6 @@
 	let frame: number | null = null;
 	let audioContext: AudioContext | null = null;
 	let wakeLock: { release: () => Promise<void> } | null = null;
-	let resizeObserver: ResizeObserver | null = null;
 
 	const newRecorder = (): MediaRecorder =>
 		new MediaRecorder(stream, {
@@ -149,7 +153,7 @@
 
 		const draw = () => {
 			analyser.getByteTimeDomainData(data);
-			levels = [...levels, normalize(rmsOf(data))].slice(-barCount);
+			levels = [...levels, normalize(rmsOf(data))].slice(-BAR_COUNT);
 			frame = requestAnimationFrame(draw);
 		};
 		frame = requestAnimationFrame(draw);
@@ -259,10 +263,6 @@
 		requestWakeLock();
 		document.addEventListener('visibilitychange', onVisibility);
 		window.addEventListener('beforeunload', onBeforeUnload);
-		resizeObserver = new ResizeObserver(() => {
-			barCount = Math.max(40, Math.floor(window.innerWidth / 4));
-		});
-		resizeObserver.observe(document.body);
 		// Ending the share from the browser bar ends the meeting.
 		for (const track of capture.tracks) track.addEventListener('ended', () => stop());
 	});
@@ -270,7 +270,6 @@
 	onDestroy(() => {
 		document.removeEventListener('visibilitychange', onVisibility);
 		window.removeEventListener('beforeunload', onBeforeUnload);
-		resizeObserver?.disconnect();
 		if (phase === 'recording') {
 			rotator?.stop();
 			if (full && full.state !== 'inactive') full.stop();
@@ -289,86 +288,73 @@
 	onConfirm={discard}
 />
 
-<div
-	class="{busy
-		? ' bg-gray-100/50 dark:bg-gray-850/50'
-		: 'bg-indigo-300/10 dark:bg-indigo-500/10 '} rounded-full flex justify-between w-full"
->
-	<div class="flex items-center mr-1">
-		<button
-			type="button"
-			class="p-1.5 {busy
-				? ' bg-gray-200 dark:bg-gray-700/50'
-				: 'bg-indigo-400/20 text-indigo-600 dark:text-indigo-300 '} rounded-full"
-			aria-label={$i18n.t('Discard recording')}
-			disabled={busy}
-			onclick={() => (showDiscard = true)}
-		>
-			<XMark className={'size-4'} />
-		</button>
+<div class="flex w-full flex-col items-center text-center">
+	<div class="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
+		{#if busy}
+			<Spinner className="size-3.5" />
+			<span>{$i18n.t('Uploading recording…')}</span>
+		{:else if phase === 'failed'}
+			<span>{$i18n.t('The recording could not be sent.')}</span>
+		{:else}
+			<span class="size-2.5 shrink-0 rounded-full bg-red-500 animate-pulse" aria-hidden="true"
+			></span>
+			<span class="min-w-0 truncate">{$i18n.t('Recording')} · {title}</span>
+		{/if}
 	</div>
 
 	<div
-		class="flex flex-1 self-center items-center justify-between ml-2 mx-1 overflow-hidden h-6"
-		dir="rtl"
+		class="mt-3 text-6xl font-medium tabular-nums tracking-tight {busy
+			? 'text-gray-400 dark:text-gray-500'
+			: 'text-gray-900 dark:text-gray-100'}"
+		role="timer"
+		aria-label={$i18n.t('Recording time')}
 	>
-		<div
-			class="flex items-center gap-0.5 h-6 w-full max-w-full overflow-hidden overflow-x-hidden flex-wrap"
-		>
-			{#each levels.slice().reverse() as rms, index (index)}
-				<div class="flex items-center h-full">
-					<div
-						class="w-[0.125rem] shrink-0 {busy
-							? ' bg-gray-500 dark:bg-gray-400 '
-							: 'bg-indigo-500 dark:bg-indigo-400 '} inline-block h-full"
-						style="height: {Math.min(100, Math.max(14, rms * 100))}%;"
-					></div>
-				</div>
-			{/each}
-		</div>
+		{formatTimestamp(seconds)}
 	</div>
 
-	<div class="flex">
-		<div class="mx-1.5 pr-1 flex justify-center items-center">
+	<div
+		class="mt-4 flex h-10 w-full max-w-xs items-center justify-center gap-0.5"
+		aria-hidden="true"
+	>
+		{#each levels as rms, index (index)}
 			<div
-				class="text-sm {busy
-					? ' text-gray-500 dark:text-gray-400 '
-					: ' text-indigo-400 '} font-normal flex-1 mx-auto text-center tabular-nums"
-			>
-				{formatTimestamp(seconds)}
-			</div>
-		</div>
-
-		<div class="flex items-center">
-			{#if phase === 'recording'}
-				<button
-					type="button"
-					aria-label={$i18n.t('Stop recording')}
-					class="p-1.5 bg-indigo-500 text-white dark:bg-indigo-500 dark:text-blue-950 rounded-full"
-					onclick={stop}
-				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke-width="2.5"
-						stroke="currentColor"
-						class="size-4"
-					>
-						<path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-					</svg>
-				</button>
-			{:else if phase === 'failed'}
-				<button
-					type="button"
-					class="px-3 py-1 text-xs bg-indigo-500 text-white dark:text-blue-950 rounded-full"
-					onclick={finish}
-				>
-					{$i18n.t('Send recording again')}
-				</button>
-			{:else}
-				<div class="p-1.5 text-gray-500"><Spinner className="size-4" /></div>
-			{/if}
-		</div>
+				class="w-1 shrink-0 rounded-full {busy
+					? 'bg-gray-400 dark:bg-gray-600'
+					: 'bg-sky-500 dark:bg-sky-400'}"
+				style="height: {Math.min(100, Math.max(10, rms * 100))}%;"
+			></div>
+		{/each}
 	</div>
+
+	<div class="mt-6 flex flex-wrap items-center justify-center gap-2">
+		{#if phase === 'failed'}
+			<button
+				type="button"
+				class="rounded-full px-5 py-2.5 text-sm font-medium transition {ACCENT}"
+				onclick={finish}
+			>
+				{$i18n.t('Send recording again')}
+			</button>
+		{:else}
+			<button
+				type="button"
+				class="flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 {ACCENT}"
+				disabled={phase !== 'recording'}
+				onclick={stop}
+			>
+				{#if busy}<Spinner className="size-3.5" />{/if}
+				{$i18n.t('Stop and create report')}
+			</button>
+		{/if}
+	</div>
+
+	{#if phase === 'recording' || phase === 'failed'}
+		<button
+			type="button"
+			class="mt-4 rounded text-sm text-gray-500 underline underline-offset-2 transition hover:text-gray-800 dark:hover:text-gray-200"
+			onclick={() => (showDiscard = true)}
+		>
+			{$i18n.t('Discard recording')}
+		</button>
+	{/if}
 </div>

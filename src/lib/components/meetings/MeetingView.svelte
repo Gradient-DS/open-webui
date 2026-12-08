@@ -1,6 +1,6 @@
 <script lang="ts">
-	// [Gradient] Vergadering: one meeting, rendered from the agent's latest meeting_state snapshot.
-	// Header and subtitle follow the Notes editor; recording uses the dictation pill.
+	// [Gradient] Vergadering: one meeting, rendered from the agent's latest meeting_state snapshot:
+	// the start card, the running recording, then the report (summary and transcript).
 	import { getContext, onDestroy, onMount, tick, untrack } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -23,12 +23,14 @@
 	import Markdown from '$lib/components/chat/Messages/Markdown.svelte';
 	import Skeleton from '$lib/components/chat/Messages/Skeleton.svelte';
 	import { printDocument } from '$lib/utils/documentPrint';
+	import { copyToClipboard } from '$lib/utils';
 
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
-	import ChatBubble from '$lib/components/icons/ChatBubble.svelte';
+	import ArrowLeft from '$lib/components/icons/ArrowLeft.svelte';
+	import Clipboard from '$lib/components/icons/Clipboard.svelte';
 	import SidebarIcon from '$lib/components/icons/Sidebar.svelte';
 
 	import ConsentForm from './ConsentForm.svelte';
@@ -50,7 +52,7 @@
 		REVEAL_DURATION_MS,
 		revealDelays,
 		revealTotalMs,
-		OUTPUT_KINDS,
+		durationParts,
 		fileStem,
 		formatTimestamp,
 		groupTurns,
@@ -60,7 +62,8 @@
 		speakerName,
 		speakerNames,
 		transcriptMarkdown,
-		wordCount,
+		transcriptText,
+		withSpeakerNames,
 		type ExportLabels,
 		type MeetingInput,
 		type MeetingMeta,
@@ -74,11 +77,12 @@
 	const locale = $derived(dayjsLocale($i18n.languages, dayjs.Ls));
 	const day = (value?: string | null) => dayjs(value ?? undefined).locale(locale);
 
-	let { id }: { id: string } = $props();
+	let { id, source = 'room' }: { id: string; source?: 'room' | 'online' } = $props();
 	// The route remounts this view per id; `new` stays local after the shallow URL update.
 	const initialId = untrack(() => id);
 
-	type Tab = 'transcript' | OutputKind;
+	// The report has two fixed tabs; the agent's other outputs (minutes, action items) are not shown.
+	type Tab = 'summary' | 'transcript';
 	type Pending = { kind: OutputKind; before: string; since: number; seen: boolean };
 
 	let meetingId = $state<string | null>(initialId === 'new' ? null : initialId);
@@ -92,7 +96,7 @@
 	let showDelete = $state(false);
 	let showMenu = $state(false);
 	let showChanges = $state(false);
-	let tab = $state<Tab>('transcript');
+	let tab = $state<Tab>('summary');
 	let pending = $state<Pending | null>(null);
 	let outputStream = $state<OutputStream | null>(null);
 	let streamAbort: AbortController | null = null;
@@ -158,7 +162,7 @@
 	const tabHasContent = $derived(
 		tab === 'transcript'
 			? (meeting?.transcript?.segments?.length ?? 0) > 0
-			: !!meeting?.outputs?.[tab]
+			: !!meeting?.outputs?.summary
 	);
 	const times = $derived(meetingTimes(meeting));
 	const fallbackTitle = $derived(
@@ -179,24 +183,19 @@
 		});
 	});
 
-	const startLabel = (iso: string) => {
-		const start = day(iso);
-		if (start.isSame(dayjs(), 'day')) return start.format($i18n.t('[Today at] h:mm A'));
-		if (start.isSame(dayjs().subtract(1, 'day'), 'day'))
-			return start.format($i18n.t('[Yesterday at] h:mm A'));
-		return `${start.format($i18n.t('DD/MM/YYYY'))} ${start.format('LT')}`;
+	const durationLabel = (seconds: number) => {
+		const { hours, minutes } = durationParts(seconds);
+		if (hours > 0) return $i18n.t('{{hours}} h {{minutes}} min', { hours, minutes });
+		if (minutes > 0) return $i18n.t('{{minutes}} min', { minutes });
+		return $i18n.t('Less than a minute');
 	};
 
+	/** Date, duration and number of speakers, as far as they are known. */
 	const subtitle = $derived.by(() => {
 		const parts: string[] = [];
-		const startedAt = times.startedAt ?? (meetingId ? null : new Date().toISOString());
-		if (startedAt) {
-			const end = times.endedAt ? `–${day(times.endedAt).format('LT')}` : '';
-			parts.push(`${startLabel(startedAt)}${end}`);
-		}
-		if (times.durationS !== null) parts.push(formatTimestamp(times.durationS));
+		if (times.startedAt) parts.push(day(times.startedAt).format('LL'));
+		if (times.durationS !== null) parts.push(durationLabel(times.durationS));
 		if (speakers.length) parts.push($i18n.t('{{COUNT}} speakers', { COUNT: speakers.length }));
-		if (meeting) parts.push($i18n.t('{{COUNT}} words', { COUNT: wordCount(meeting) }));
 		return parts;
 	});
 
@@ -215,7 +214,8 @@
 	});
 
 	const tabLabel = (value: Tab) =>
-		value === 'transcript' ? $i18n.t('Transcript') : labels()[value];
+		value === 'transcript' ? $i18n.t('Transcript') : $i18n.t('Summary');
+	const TABS: Tab[] = ['summary', 'transcript'];
 
 	const outputKey = (snapshot: MeetingState | null, kind: OutputKind) =>
 		JSON.stringify(snapshot?.outputs?.[kind] ?? null);
@@ -269,7 +269,6 @@
 			read = await getMeeting(localStorage.token, meetingId);
 			if (meeting?.status === 'recording' && !capture) await refreshLocalParts();
 			if (wasTranscribing && meeting?.status === 'ready') {
-				tab = 'transcript';
 				startReveal('transcript', groupTurns(meeting.transcript?.segments ?? []).length);
 			}
 			if (actionsBefore !== null && outputKey(meeting, 'actions') !== actionsBefore) {
@@ -415,7 +414,7 @@
 	/** Runs an action on the turn's own stream so the output writes itself into its tab (C6). */
 	const runAction = async (kind: OutputKind) => {
 		if (!meetingId) return;
-		tab = kind;
+		if (kind === 'summary') tab = kind;
 		const before = outputKey(meeting, kind);
 		let stream = startStream(kind);
 		outputStream = stream;
@@ -555,9 +554,23 @@
 
 	const exportMarkdown = (): string | null => {
 		if (!meeting) return null;
-		return tab === 'transcript'
-			? transcriptMarkdown(meta(), meeting, labels())
-			: outputMarkdown(meta(), meeting, tab, labels());
+		if (tab === 'transcript') return transcriptMarkdown(meta(), meeting, labels());
+		const summary = outputMarkdown(meta(), meeting, 'summary', labels());
+		return summary === null ? null : withSpeakerNames(summary, speakers);
+	};
+
+	/** The open tab's own text, without the export header; summary labels carry the given names. */
+	const copyTab = async () => {
+		const text =
+			tab === 'transcript'
+				? transcriptText(meeting)
+				: withSpeakerNames(meeting?.outputs?.summary?.markdown ?? '', speakers);
+		if (!text.trim()) {
+			toast.error($i18n.t('Not generated yet.'));
+			return;
+		}
+		if (await copyToClipboard(text)) toast.success($i18n.t('Copied to clipboard'));
+		else toast.error($i18n.t('Copying failed'));
 	};
 
 	const saveAs = (blob: Blob, name: string) => {
@@ -617,10 +630,30 @@
 		tick().then(schedule);
 	});
 
+	// The summary is written once the transcript is ready, without asking; only once per visit, so a
+	// failed attempt leaves the button below instead of retrying in a loop.
+	let summaryRequested = false;
+	$effect(() => {
+		if (meeting?.status !== 'ready' || meeting.outputs?.summary || summaryRequested) return;
+		if ((meeting.transcript?.segments?.length ?? 0) === 0) return;
+		if (activeAction || sending || threadBusy || pending) return;
+		summaryRequested = true;
+		untrack(() => runAction('summary'));
+	});
+
+	// Arrow keys move between the tabs, as in any tab list.
+	const onTabKey = (event: KeyboardEvent) => {
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+		event.preventDefault();
+		const index = TABS.indexOf(tab);
+		tab = TABS[(index + (event.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
+		tick().then(() => document.getElementById(`meeting-tab-${tab}`)?.focus());
+	};
+
 	const tabClass = (selected: boolean) =>
-		`min-w-fit p-1.5 ${selected ? '' : 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition`;
+		`-mb-px border-b-2 px-1 pb-2 pt-1 text-sm font-medium transition outline-hidden focus-visible:text-gray-900 dark:focus-visible:text-white ${selected ? 'border-sky-500 text-gray-900 dark:border-sky-400 dark:text-gray-100' : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`;
 	const secondaryButton =
-		'flex items-center gap-1.5 rounded-lg bg-gray-50 px-2.5 py-1 text-xs text-gray-900 transition ring-1 ring-gray-200 hover:bg-gray-100 dark:bg-gray-850 dark:text-gray-100 dark:ring-gray-800 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed';
+		'flex items-center gap-1.5 rounded-full border border-gray-100 px-3.5 py-1.5 text-sm text-gray-900 transition hover:bg-gray-50 dark:border-gray-850 dark:text-gray-100 dark:hover:bg-gray-850 disabled:opacity-50 disabled:cursor-not-allowed';
 </script>
 
 <ConfirmDialog
@@ -633,25 +666,41 @@
 	onConfirm={remove}
 />
 
-{#snippet liveTranscript()}
+{#snippet liveTranscript(recordingNow: boolean)}
 	<!-- The list stays mounted so only paragraphs that arrive later fade in (local transitions). -->
-	<div class={live.length > 0 ? 'mt-4' : ''}>
-		{#if live.length > 0}
-			<div class="mb-2 text-xs text-gray-500">{$i18n.t('Live transcript (rough)')}</div>
-		{/if}
-		<div class="space-y-3">
-			{#each live as part, index (index)}
-				<p
-					class="text-sm leading-relaxed text-gray-700 dark:text-gray-300"
-					in:fly={reducedMotion()
-						? { duration: 0 }
-						: { y: 6, duration: REVEAL_DURATION_MS, easing: cubicOut }}
-				>
-					{part}
-				</p>
-			{/each}
-		</div>
-	</div>
+	{#if recordingNow || live.length > 0}
+		<section
+			class="mt-8 rounded-2xl border border-gray-100 p-5 dark:border-gray-850"
+			aria-label={$i18n.t('What we hear so far')}
+		>
+			<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+				<h2 class="text-sm font-medium text-gray-900 dark:text-gray-100">
+					{$i18n.t('What we hear so far')}
+				</h2>
+				{#if recordingNow}
+					<span class="text-xs text-gray-500">
+						{$i18n.t('The text runs about half a minute behind')}
+					</span>
+				{/if}
+			</div>
+			<div class="mt-3 space-y-3" aria-live="polite">
+				{#each live as part, index (index)}
+					<p
+						class="text-sm leading-relaxed text-gray-700 dark:text-gray-300"
+						in:fly={reducedMotion()
+							? { duration: 0 }
+							: { y: 6, duration: REVEAL_DURATION_MS, easing: cubicOut }}
+					>
+						{part}
+					</p>
+				{:else}
+					<p class="text-sm text-gray-500">
+						{$i18n.t('The first part appears after about half a minute.')}
+					</p>
+				{/each}
+			</div>
+		</section>
+	{/if}
 {/snippet}
 
 {#snippet diffText(ops: DiffOp[])}
@@ -666,75 +715,106 @@
 			>{/if}{/each}
 {/snippet}
 
+{#snippet backLink()}
+	<a
+		href="/meetings"
+		class="inline-flex items-center gap-1.5 rounded text-sm text-gray-500 transition hover:text-gray-900 dark:hover:text-gray-100"
+	>
+		<ArrowLeft className="size-3.5" strokeWidth="2" />
+		{$i18n.t('Meetings')}
+	</a>
+{/snippet}
+
 <div
 	class="flex flex-col w-full h-screen max-h-[100dvh] transition-width duration-200 ease-in-out {$showSidebar
 		? 'md:max-w-[calc(100%-var(--sidebar-width))]'
 		: ''} max-w-full"
 >
-	<div
-		bind:this={scroller}
-		class="relative flex-1 w-full max-h-full overflow-y-auto flex justify-center pt-2"
-	>
-		<div class="w-full flex flex-col">
-			<div class="shrink-0 w-full flex justify-between items-center px-3">
-				<div class="w-full min-w-0 flex items-center">
-					{#if $mobile}
-						<Tooltip content={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}>
-							<button
-								class=" cursor-pointer flex rounded-lg hover:bg-gray-100 dark:hover:bg-gray-850 transition"
-								aria-label={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}
-								type="button"
-								onclick={() => showSidebar.set(!$showSidebar)}
-							>
-								<div class=" self-center p-1.5">
-									<SidebarIcon className="size-4" />
-								</div>
-							</button>
-						</Tooltip>
-					{/if}
+	<div bind:this={scroller} class="relative flex-1 w-full max-h-full overflow-y-auto pt-2">
+		{#if $mobile}
+			<div class="px-2.5">
+				<Tooltip content={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}>
+					<button
+						class="cursor-pointer flex rounded-lg hover:bg-gray-100 dark:hover:bg-gray-850 transition"
+						aria-label={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}
+						type="button"
+						onclick={() => showSidebar.set(!$showSidebar)}
+					>
+						<div class="self-center p-1.5">
+							<SidebarIcon className="size-4" />
+						</div>
+					</button>
+				</Tooltip>
+			</div>
+		{/if}
 
-					<input
-						class="w-full text-sm font-normal bg-transparent outline-hidden {$mobile ? 'ml-1' : ''}"
-						type="text"
-						maxlength="200"
-						aria-label={$i18n.t('Title')}
-						placeholder={fallbackTitle}
-						bind:value={titleDraft}
-						oninput={onTitleInput}
-						onfocus={() => (titleFocused = true)}
-						onblur={() => {
-							titleFocused = false;
-							saveTitle();
-						}}
-						onkeydown={(event) => {
-							if (event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();
-						}}
+		<div class="mx-auto w-full max-w-5xl px-4 pt-4 pb-10 md:pt-8">
+			{#if !meetingId}
+				{@render backLink()}
+				<div class="mt-6">
+					<ConsentForm
+						{source}
+						bind:title={titleDraft}
+						onStart={start}
+						onCancel={() => goto('/meetings')}
 					/>
 				</div>
+			{:else if capture}
+				<div class="pt-4">
+					<MeetingRecorder
+						{meetingId}
+						{capture}
+						{title}
+						part={recorderPart}
+						firstSeq={recorderSeq}
+						onFinished={recorded}
+						onDiscard={discarded}
+					/>
+				</div>
+				{@render liveTranscript(true)}
+			{:else}
+				{@render backLink()}
 
-				{#if meetingId && !recording}
-					<div class="flex items-center gap-0.5 shrink-0">
-						{#if meeting?.status === 'ready'}
-							<Tooltip content={$i18n.t('Chat about this meeting')}>
-								<button
-									class="self-center p-1 hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition"
-									type="button"
-									aria-label={$i18n.t('Chat about this meeting')}
-									onclick={chatAbout}
-								>
-									<ChatBubble className="size-4" />
-								</button>
-							</Tooltip>
+				<div class="mt-4 flex flex-wrap items-start justify-between gap-3">
+					<div class="min-w-0 flex-1">
+						<input
+							class="-mx-1.5 w-full rounded-lg bg-transparent px-1.5 text-2xl font-medium text-gray-900 outline-hidden transition hover:bg-gray-50 focus:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-850 dark:focus:bg-gray-850"
+							type="text"
+							maxlength="200"
+							aria-label={$i18n.t('Title')}
+							title={$i18n.t('Click to rename')}
+							placeholder={fallbackTitle}
+							bind:value={titleDraft}
+							oninput={onTitleInput}
+							onfocus={() => (titleFocused = true)}
+							onblur={() => {
+								titleFocused = false;
+								saveTitle();
+							}}
+							onkeydown={(event) => {
+								if (event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();
+							}}
+						/>
+						{#if subtitle.length}
+							<div class="mt-1 text-sm text-gray-500">{subtitle.join(' · ')}</div>
+						{/if}
+					</div>
+
+					<div class="flex shrink-0 items-center gap-2">
+						{#if meeting?.status === 'ready' && tabHasContent && activeAction !== tab}
+							<button type="button" class={secondaryButton} onclick={copyTab}>
+								<Clipboard className="size-3.5" />
+								{$i18n.t('Copy text')}
+							</button>
+							<DownloadButton className={secondaryButton} onDownload={download} />
 						{/if}
 						<MeetingMenu
 							bind:show={showMenu}
-							onDownload={meeting?.status === 'ready' ? download : null}
-							downloadLabel={tabLabel(tab)}
 							onChat={meeting?.status === 'ready' ? chatAbout : null}
 							onDelete={() => (showDelete = true)}
 						>
 							<button
-								class="self-center p-1 hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition"
+								class="flex size-8 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-850 dark:hover:text-gray-100"
 								type="button"
 								aria-label={$i18n.t('Meeting menu')}
 							>
@@ -742,302 +822,262 @@
 							</button>
 						</MeetingMenu>
 					</div>
-				{/if}
-			</div>
-
-			<div class="px-1.5">
-				<div class="flex w-full bg-transparent overflow-x-auto scrollbar-none">
-					<div
-						class="flex gap-0.5 items-center text-xs font-normal text-gray-500 dark:text-gray-500 w-fit"
-					>
-						{#each subtitle as part, index (index)}
-							<span class="py-1 px-1.5 min-w-fit">{part}</span>
-						{/each}
-					</div>
 				</div>
-			</div>
 
-			<div class="flex-1 w-full px-3 pt-3 pb-10">
-				{#if !meetingId}
-					<ConsentForm onStart={start} onCancel={() => goto('/meetings')} />
-				{:else if resuming && !capture}
-					<ConsentForm resume onStart={resume} onCancel={() => (resuming = false)} />
-					<div class="px-2 text-xs leading-5 text-gray-500">
-						{$i18n.t(
-							'Speakers in the new part continue as new speakers (e.g. Speaker 3); rename them to merge them with earlier ones.'
-						)}
-					</div>
-				{:else if capture}
-					<MeetingRecorder
-						{meetingId}
-						{capture}
-						part={recorderPart}
-						firstSeq={recorderSeq}
-						onFinished={recorded}
-						onDiscard={discarded}
-					/>
-					{#if live.length === 0}
-						<div class="mt-4 text-xs text-gray-500">
-							{$i18n.t('The first part appears after about half a minute.')}
-						</div>
-					{/if}
-					{@render liveTranscript()}
-				{:else if loading}
-					<div class="flex justify-center py-10"><Spinner className="size-4" /></div>
-				{:else}
-					{#if meeting?.error && !transcribing}
-						<div
-							class="mb-3 flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-700 dark:bg-gray-850 dark:text-gray-300"
-							role="alert"
-						>
-							<div class="flex-1">{meeting.error.message}</div>
-							{#if meeting.error.retryable}
-								<button
-									type="button"
-									class={secondaryButton}
-									disabled={sending || threadBusy}
-									onclick={() => send({ type: 'retry' })}
-								>
-									{$i18n.t('Try again')}
-								</button>
-							{/if}
-						</div>
-					{/if}
-
-					{#if recovering}
-						<div class="flex items-center gap-2 text-xs text-gray-500">
-							<Spinner className="size-3.5" />
-							{$i18n.t('Uploading recording…')}
-						</div>
-						{@render liveTranscript()}
-					{:else if interrupted}
-						<div class="text-sm text-gray-800 dark:text-gray-200">
-							{$i18n.t('This recording was interrupted.')}
-						</div>
-						<div class="mt-2 flex flex-wrap items-center gap-2">
-							{#if recoveryActions.includes('finish_local')}
-								<button
-									type="button"
-									class={secondaryButton}
-									onclick={() => finishInterrupted(true)}
-								>
-									{$i18n.t('Finish recording')}
-								</button>
-							{/if}
-							<button type="button" class={secondaryButton} onclick={() => (resuming = true)}>
-								{$i18n.t('Continue recording')}
-							</button>
-							{#if recoveryActions.includes('finish_live')}
-								<button
-									type="button"
-									class={secondaryButton}
-									onclick={() => finishInterrupted(false)}
-								>
-									{$i18n.t('Finish with the live transcript')}
-								</button>
-							{/if}
-						</div>
-						<div class="mt-2 text-xs leading-5 text-gray-500">
-							{#if recoveryActions.includes('finish_local')}
-								{$i18n.t('The recording is still on this device and can be finished from here.')}
-							{/if}
-							{#if recoveryActions.includes('finish_live')}
-								{$i18n.t(
-									'Finishing with the live transcript uses the rough text only, without speakers.'
-								)}
-							{/if}
-						</div>
-						{@render liveTranscript()}
-					{:else if !meeting || transcribing}
-						<div class="flex items-center gap-2 text-xs text-gray-500">
-							<Spinner className="size-3.5" />
-							<span class="text-gray-700 dark:text-gray-300">{finishingLabel}</span>
-							{#if finishingSince !== null}
-								<span class="tabular-nums">
-									{formatTimestamp(Math.max(0, (now - finishingSince) / 1000))}
-								</span>
-							{/if}
-						</div>
-						{@render liveTranscript()}
-					{:else if meeting.status === 'ready'}
-						<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+				<div class="mt-6">
+					{#if loading}
+						<div class="flex justify-center py-10"><Spinner className="size-4" /></div>
+					{:else if resuming}
+						<ConsentForm resume onStart={resume} onCancel={() => (resuming = false)} />
+					{:else}
+						{#if meeting?.error && !transcribing}
 							<div
-								class="flex gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-medium rounded-full bg-transparent"
-								role="tablist"
+								class="mb-4 flex items-center gap-2 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-700 dark:bg-gray-850 dark:text-gray-300"
+								role="alert"
 							>
-								{#each ['transcript', ...OUTPUT_KINDS] as value (value)}
-									<button
-										type="button"
-										role="tab"
-										aria-selected={tab === value}
-										class="{tabClass(tab === value)} flex items-center gap-1"
-										onclick={() => (tab = value as Tab)}
-									>
-										{tabLabel(value as Tab)}
-									</button>
-								{/each}
-							</div>
-
-							<div class="flex items-center gap-2">
-								{#if tab === 'transcript'}
-									<label
-										class="flex items-center gap-1.5 text-xs text-gray-500 {changed
-											? 'cursor-pointer'
-											: 'opacity-70'}"
-									>
-										<input type="checkbox" bind:checked={showChanges} disabled={!changed} />
-										{changed ? $i18n.t('Show changes') : $i18n.t('No changes')}
-									</label>
-								{:else}
+								<div class="flex-1">{meeting.error.message}</div>
+								{#if meeting.error.retryable}
 									<button
 										type="button"
 										class={secondaryButton}
-										disabled={!!activeAction || sending || threadBusy}
-										onclick={() => runAction(tab as OutputKind)}
+										disabled={sending || threadBusy}
+										onclick={() => send({ type: 'retry' })}
 									>
-										{meeting.outputs?.[tab as OutputKind]
-											? $i18n.t('Regenerate')
-											: $i18n.t('Generate {{name}}', { name: tabLabel(tab).toLowerCase() })}
+										{$i18n.t('Try again')}
 									</button>
 								{/if}
-								{#if tabHasContent && activeAction !== tab}
-									<DownloadButton className={secondaryButton} onDownload={download} />
+							</div>
+						{/if}
+
+						{#if recovering}
+							<div class="flex items-center gap-2 text-sm text-gray-500">
+								<Spinner className="size-3.5" />
+								{$i18n.t('Uploading recording…')}
+							</div>
+							{@render liveTranscript(false)}
+						{:else if interrupted}
+							<div class="text-sm text-gray-800 dark:text-gray-200">
+								{$i18n.t('This recording was interrupted.')}
+							</div>
+							<div class="mt-3 flex flex-wrap items-center gap-2">
+								{#if recoveryActions.includes('finish_local')}
+									<button
+										type="button"
+										class={secondaryButton}
+										onclick={() => finishInterrupted(true)}
+									>
+										{$i18n.t('Finish recording')}
+									</button>
+								{/if}
+								<button type="button" class={secondaryButton} onclick={() => (resuming = true)}>
+									{$i18n.t('Continue recording')}
+								</button>
+								{#if recoveryActions.includes('finish_live')}
+									<button
+										type="button"
+										class={secondaryButton}
+										onclick={() => finishInterrupted(false)}
+									>
+										{$i18n.t('Finish with the live transcript')}
+									</button>
 								{/if}
 							</div>
-						</div>
-
-						{#if tab === 'transcript'}
-							{#if speakers.length}
-								<div class="flex flex-wrap items-center gap-1 mb-3">
-									<span class="text-xs text-gray-500 mr-1">{$i18n.t('Speakers')}</span>
-									{#each speakers as speaker (speaker.label)}
-										{#if editingSpeaker === speaker.label}
-											<!-- svelte-ignore a11y_autofocus -->
-											<input
-												class="px-2 py-0.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-850 ring-1 ring-gray-200 dark:ring-gray-800 outline-hidden w-36"
-												aria-label={$i18n.t('Speaker name')}
-												autofocus
-												bind:value={speakerDraft}
-												onkeydown={(event) => {
-													if (event.key === 'Enter') saveSpeaker(speaker.label);
-													if (event.key === 'Escape') editingSpeaker = null;
-												}}
-												onblur={() => saveSpeaker(speaker.label)}
-											/>
-										{:else}
-											<Tooltip
-												content={speaker.evidence
-													? `${$i18n.t('Rename')} · “${speaker.evidence}”`
-													: $i18n.t('Rename')}
-											>
+							<div class="mt-2 text-xs leading-5 text-gray-500">
+								{#if recoveryActions.includes('finish_local')}
+									{$i18n.t('The recording is still on this device and can be finished from here.')}
+								{/if}
+								{#if recoveryActions.includes('finish_live')}
+									{$i18n.t(
+										'Finishing with the live transcript uses the rough text only, without speakers.'
+									)}
+								{/if}
+							</div>
+							{@render liveTranscript(false)}
+						{:else if !meeting || transcribing}
+							<div class="flex items-center gap-2 text-sm text-gray-500">
+								<Spinner className="size-3.5" />
+								<span class="text-gray-700 dark:text-gray-300">{finishingLabel}</span>
+								{#if finishingSince !== null}
+									<span class="tabular-nums">
+										{formatTimestamp(Math.max(0, (now - finishingSince) / 1000))}
+									</span>
+								{/if}
+							</div>
+							{@render liveTranscript(false)}
+						{:else if meeting.status === 'ready'}
+							<div class="flex flex-col gap-8 lg:flex-row lg:items-start">
+								<div class="min-w-0 flex-1">
+									<div
+										class="flex items-end justify-between gap-3 border-b border-gray-100 dark:border-gray-850"
+									>
+										<div class="flex gap-5" role="tablist" aria-label={$i18n.t('Report')}>
+											{#each TABS as value (value)}
 												<button
 													type="button"
-													class="px-2 py-0.5 text-xs rounded-lg bg-gray-50 hover:bg-gray-100 dark:bg-gray-850 dark:hover:bg-gray-800 ring-1 ring-gray-200 dark:ring-gray-800 transition disabled:opacity-50"
-													disabled={sending || threadBusy}
-													onclick={() => {
-														speakerDraft = speaker.name ?? '';
-														editingSpeaker = speaker.label;
-													}}
+													role="tab"
+													id="meeting-tab-{value}"
+													aria-selected={tab === value}
+													aria-controls="meeting-panel"
+													tabindex={tab === value ? 0 : -1}
+													class={tabClass(tab === value)}
+													onclick={() => (tab = value)}
+													onkeydown={onTabKey}
 												>
-													{speaker.name || speaker.label}
+													{tabLabel(value)}
 												</button>
-											</Tooltip>
-										{/if}
-									{/each}
-								</div>
-							{/if}
+											{/each}
+										</div>
 
-							<div class="space-y-4">
-								{#each turns as turn, index (index)}
-									<div in:fly|global={revealIn('transcript', index, turns.length)}>
-										<div class="flex items-baseline gap-2 text-xs text-gray-500 mb-0.5">
-											<span class="font-medium text-gray-800 dark:text-gray-200"
-												>{speakerName(speakers, turn.speaker)}</span
+										{#if tab === 'transcript' && changed}
+											<label
+												class="mb-2 flex cursor-pointer items-center gap-1.5 text-xs text-gray-500"
 											>
-											<span class="tabular-nums">{formatTimestamp(turn.start)}</span>
-										</div>
-										<div class="text-sm leading-relaxed text-gray-800 dark:text-gray-200">
-											{#if showChanges && changed}
-												{@render diffText(
-													turn.segments.flatMap((segment) =>
-														wordDiff(segment.raw, segment.clean || segment.raw)
-													)
-												)}
-											{:else}
-												{turn.texts.join(' ')}
-											{/if}
-										</div>
+												<input type="checkbox" bind:checked={showChanges} />
+												{$i18n.t('Show changes')}
+											</label>
+										{/if}
 									</div>
-								{:else}
-									<div class="text-xs text-gray-500">{$i18n.t('No speech was recognised.')}</div>
-								{/each}
-							</div>
-						{:else}
-							{@const output = meeting.outputs?.[tab]}
-							{#if outputStream && outputStream.kind === tab && !outputStream.final && outputStream.text && tab !== 'actions'}
-								<div class="markdown-prose">
-									<Markdown
-										id={`meeting-${meetingId}-${tab}-stream`}
-										content={outputStream.text}
-										done={false}
-									/>
-								</div>
-								<div class="text-[0.9375rem] leading-relaxed">
-									<span
-										class="inline-block w-[0.125rem] h-3.5 bg-gray-400 dark:bg-gray-500 ml-0.5 animate-pulse align-text-bottom"
-									></span>
-								</div>
-							{:else if activeAction === tab}
-								<Skeleton />
-							{:else if !output}
-								<div class="flex w-full flex-col items-center justify-center py-16">
-									<div class="max-w-sm text-center text-gray-900 dark:text-gray-100">
-										<div class="mb-1.5 text-sm">{$i18n.t('Not generated yet.')}</div>
-										<div class="text-xs leading-5 text-gray-500">
-											{$i18n.t('Use the button above to make it from the transcript.')}
-										</div>
-									</div>
-								</div>
-							{:else if tab === 'actions'}
-								{@const items = meeting.outputs?.actions?.items ?? []}
-								{#if items.length === 0}
-									<div class="text-xs text-gray-500">{$i18n.t('No action items')}</div>
-								{:else}
-									<ul class="flex flex-col gap-y-0.5">
-										{#each items as item, index (index)}
-											<li
-												class="rounded-xl px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-900"
-												in:fly|global={revealIn('actions', index, items.length)}
-											>
-												<div class="text-sm text-gray-800 dark:text-gray-200">{item.task}</div>
-												<div class="text-xs text-gray-500 flex flex-wrap gap-x-3">
-													{#if item.owner}<span>{$i18n.t('Owner')}: {item.owner}</span>{/if}
-													{#if item.due}<span>{$i18n.t('Due')}: {item.due}</span>{/if}
-													{#if item.quote}<span class="italic">“{item.quote}”</span>{/if}
+
+									<div
+										id="meeting-panel"
+										class="pt-5"
+										role="tabpanel"
+										aria-labelledby="meeting-tab-{tab}"
+									>
+										{#if tab === 'summary'}
+											{@const output = meeting.outputs?.summary}
+											{#if outputStream && outputStream.kind === 'summary' && !outputStream.final && outputStream.text}
+												<div class="markdown-prose">
+													<Markdown
+														id={`meeting-${meetingId}-summary-stream`}
+														content={withSpeakerNames(outputStream.text, speakers)}
+														done={false}
+													/>
 												</div>
-											</li>
-										{/each}
-									</ul>
-								{/if}
-							{:else}
-								<div class="markdown-prose">
-									<Markdown
-										id={`meeting-${meetingId}-${tab}`}
-										content={(output as { markdown: string }).markdown ?? ''}
-									/>
+											{:else if activeAction === 'summary'}
+												<div class="mb-3 text-sm text-gray-500">
+													{$i18n.t('Writing the summary…')}
+												</div>
+												<Skeleton />
+											{:else if !output}
+												<div class="py-12 text-center">
+													<div class="text-sm text-gray-900 dark:text-gray-100">
+														{$i18n.t('There is no summary yet.')}
+													</div>
+													<button
+														type="button"
+														class="mx-auto mt-4 {secondaryButton}"
+														disabled={sending || threadBusy}
+														onclick={() => runAction('summary')}
+													>
+														{$i18n.t('Write summary')}
+													</button>
+												</div>
+											{:else}
+												<div class="markdown-prose">
+													<Markdown
+														id={`meeting-${meetingId}-summary`}
+														content={withSpeakerNames(output.markdown ?? '', speakers)}
+													/>
+												</div>
+											{/if}
+										{:else}
+											<div class="space-y-5">
+												{#each turns as turn, index (index)}
+													<div in:fly|global={revealIn('transcript', index, turns.length)}>
+														<div class="mb-1 flex items-baseline gap-3 text-sm">
+															<span class="tabular-nums text-xs text-gray-500"
+																>{formatTimestamp(turn.start)}</span
+															>
+															<span class="font-medium text-gray-900 dark:text-gray-100"
+																>{speakerName(speakers, turn.speaker)}</span
+															>
+														</div>
+														<div class="text-sm leading-relaxed text-gray-800 dark:text-gray-200">
+															{#if showChanges && changed}
+																{@render diffText(
+																	turn.segments.flatMap((segment) =>
+																		wordDiff(segment.raw, segment.clean || segment.raw)
+																	)
+																)}
+															{:else}
+																{turn.texts.join(' ')}
+															{/if}
+														</div>
+													</div>
+												{:else}
+													<div class="text-sm text-gray-500">
+														{$i18n.t('No speech was recognised.')}
+													</div>
+												{/each}
+											</div>
+										{/if}
+									</div>
 								</div>
-							{/if}
+
+								{#if speakers.length}
+									<aside
+										class="w-full shrink-0 rounded-2xl border border-gray-100 p-5 lg:w-72 dark:border-gray-850"
+										aria-label={$i18n.t('Speakers')}
+									>
+										<h2 class="text-sm font-medium text-gray-900 dark:text-gray-100">
+											{$i18n.t('Speakers')}
+										</h2>
+										<ul class="mt-3 flex flex-col gap-1">
+											{#each speakers as speaker (speaker.label)}
+												<li class="flex min-h-9 items-center justify-between gap-2">
+													{#if editingSpeaker === speaker.label}
+														<!-- svelte-ignore a11y_autofocus -->
+														<input
+															class="w-full rounded-lg bg-gray-50 px-3 py-1.5 text-sm outline-hidden dark:bg-gray-850"
+															aria-label={$i18n.t('Name of {{speaker}}', {
+																speaker: speaker.label
+															})}
+															placeholder={speaker.label}
+															autofocus
+															bind:value={speakerDraft}
+															onkeydown={(event) => {
+																if (event.key === 'Enter') saveSpeaker(speaker.label);
+																if (event.key === 'Escape') editingSpeaker = null;
+															}}
+															onblur={() => saveSpeaker(speaker.label)}
+														/>
+													{:else}
+														<span class="min-w-0 truncate text-sm text-gray-800 dark:text-gray-200">
+															{speaker.name || speaker.label}
+															{#if speaker.name}
+																<span class="text-xs text-gray-500">({speaker.label})</span>
+															{/if}
+														</span>
+														<button
+															type="button"
+															class="shrink-0 rounded text-sm text-gray-700 underline underline-offset-2 transition hover:text-gray-900 disabled:opacity-50 dark:text-gray-300 dark:hover:text-white"
+															disabled={sending || threadBusy}
+															onclick={() => {
+																speakerDraft = speaker.name ?? '';
+																editingSpeaker = speaker.label;
+															}}
+														>
+															{speaker.name ? $i18n.t('Change') : $i18n.t('Give a name')}
+														</button>
+													{/if}
+												</li>
+											{/each}
+										</ul>
+									</aside>
+								{/if}
+							</div>
+						{:else if meeting.status === 'failed' && !meeting.error}
+							<div class="text-sm text-gray-500">
+								{$i18n.t('This meeting could not be transcribed.')}
+							</div>
+							{@render liveTranscript(false)}
+						{:else if meeting.status === 'failed'}
+							{@render liveTranscript(false)}
 						{/if}
-					{:else if meeting.status === 'failed' && !meeting.error}
-						<div class="text-xs text-gray-500">
-							{$i18n.t('This meeting could not be transcribed.')}
-						</div>
-						{@render liveTranscript()}
-					{:else if meeting.status === 'failed'}
-						{@render liveTranscript()}
 					{/if}
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</div>
 	</div>
 </div>

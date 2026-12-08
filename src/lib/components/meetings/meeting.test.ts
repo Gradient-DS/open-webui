@@ -20,6 +20,9 @@ import {
 	revealDelays,
 	revealTotalMs,
 	wordCount,
+	withSpeakerNames,
+	transcriptText,
+	durationParts,
 	type MeetingMeta,
 	type MeetingSummary,
 	outputMarkdown,
@@ -553,10 +556,58 @@ describe('chat about a meeting', () => {
 
 describe('list status label', () => {
 	it('labels unfinished meetings only', () => {
-		expect(statusLabelKey('ready')).toBeNull();
+		expect(statusLabelKey('ready')).toBe('Report ready');
 		expect(statusLabelKey(undefined)).toBeNull();
 		expect(statusLabelKey('recording')).toBe('Not finished');
-		expect(statusLabelKey('transcribing')).toBe('In progress');
+		expect(statusLabelKey('transcribing')).toBe('Being processed');
 		expect(statusLabelKey('failed')).toBe('Failed');
+	});
+});
+
+describe('withSpeakerNames', () => {
+	const speakers = [
+		{ label: 'Spreker 1', name: 'Anna' },
+		{ label: 'Spreker 2', name: null },
+		{ label: 'Spreker 12', name: 'Bram' }
+	];
+
+	it('replaces named labels only, never a longer label', () => {
+		expect(withSpeakerNames('Spreker 1, Spreker 12 en Spreker 2.', speakers)).toBe(
+			'Anna, Bram en Spreker 2.'
+		);
+	});
+
+	it('leaves the text alone without names', () => {
+		expect(withSpeakerNames('Spreker 1 zei iets.', [])).toBe('Spreker 1 zei iets.');
+	});
+
+	it('inserts names literally', () => {
+		expect(withSpeakerNames('Spreker 1', [{ label: 'Spreker 1', name: '$& Jan' }])).toBe('$& Jan');
+	});
+});
+
+describe('transcriptText', () => {
+	it('writes one turn per paragraph with time and speaker name', () => {
+		const state = {
+			status: 'ready',
+			transcript: {
+				speakers: [{ label: 'Spreker 1', name: 'Anna' }],
+				segments: [
+					{ start: 0, end: 2, speaker: 'Spreker 1', raw: 'hoi', clean: 'Hoi.' },
+					{ start: 2, end: 4, speaker: 'Spreker 1', raw: 'ja', clean: 'Ja.' },
+					{ start: 65, end: 70, speaker: 'Spreker 2', raw: 'oké', clean: '' }
+				]
+			}
+		} as MeetingState;
+		expect(transcriptText(state)).toBe('[00:00] Anna: Hoi. Ja.\n\n[01:05] Spreker 2: oké');
+		expect(transcriptText(null)).toBe('');
+	});
+});
+
+describe('durationParts', () => {
+	it('rounds to whole minutes', () => {
+		expect(durationParts(0)).toEqual({ hours: 0, minutes: 0 });
+		expect(durationParts(42 * 60 + 20)).toEqual({ hours: 0, minutes: 42 });
+		expect(durationParts(65 * 60 - 10)).toEqual({ hours: 1, minutes: 5 });
 	});
 });
