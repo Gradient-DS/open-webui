@@ -20,6 +20,12 @@ import {
 	revealDelays,
 	revealTotalMs,
 	wordCount,
+	withSpeakerNames,
+	transcriptText,
+	durationParts,
+	promptsToRun,
+	withSavedPrompt,
+	withoutSavedPrompt,
 	type MeetingMeta,
 	type MeetingSummary,
 	outputMarkdown,
@@ -553,10 +559,115 @@ describe('chat about a meeting', () => {
 
 describe('list status label', () => {
 	it('labels unfinished meetings only', () => {
-		expect(statusLabelKey('ready')).toBeNull();
+		expect(statusLabelKey('ready')).toBe('Report ready');
 		expect(statusLabelKey(undefined)).toBeNull();
 		expect(statusLabelKey('recording')).toBe('Not finished');
-		expect(statusLabelKey('transcribing')).toBe('In progress');
+		expect(statusLabelKey('transcribing')).toBe('Being processed');
 		expect(statusLabelKey('failed')).toBe('Failed');
+	});
+});
+
+describe('withSpeakerNames', () => {
+	const speakers = [
+		{ label: 'Spreker 1', name: 'Anna' },
+		{ label: 'Spreker 2', name: null },
+		{ label: 'Spreker 12', name: 'Bram' }
+	];
+
+	it('replaces named labels only, never a longer label', () => {
+		expect(withSpeakerNames('Spreker 1, Spreker 12 en Spreker 2.', speakers)).toBe(
+			'Anna, Bram en Spreker 2.'
+		);
+	});
+
+	it('leaves the text alone without names', () => {
+		expect(withSpeakerNames('Spreker 1 zei iets.', [])).toBe('Spreker 1 zei iets.');
+	});
+
+	it('inserts names literally', () => {
+		expect(withSpeakerNames('Spreker 1', [{ label: 'Spreker 1', name: '$& Jan' }])).toBe('$& Jan');
+	});
+});
+
+describe('transcriptText', () => {
+	it('writes one turn per paragraph with time and speaker name', () => {
+		const state = {
+			status: 'ready',
+			transcript: {
+				speakers: [{ label: 'Spreker 1', name: 'Anna' }],
+				segments: [
+					{ start: 0, end: 2, speaker: 'Spreker 1', raw: 'hoi', clean: 'Hoi.' },
+					{ start: 2, end: 4, speaker: 'Spreker 1', raw: 'ja', clean: 'Ja.' },
+					{ start: 65, end: 70, speaker: 'Spreker 2', raw: 'oké', clean: '' }
+				]
+			}
+		} as MeetingState;
+		expect(transcriptText(state)).toBe('[00:00] Anna: Hoi. Ja.\n\n[01:05] Spreker 2: oké');
+		expect(transcriptText(null)).toBe('');
+	});
+});
+
+describe('durationParts', () => {
+	it('rounds to whole minutes', () => {
+		expect(durationParts(0)).toEqual({ hours: 0, minutes: 0 });
+		expect(durationParts(42 * 60 + 20)).toEqual({ hours: 0, minutes: 42 });
+		expect(durationParts(65 * 60 - 10)).toEqual({ hours: 1, minutes: 5 });
+	});
+});
+
+describe('saved prompts', () => {
+	const saved = (id: string, name: string, added_at: string) => ({
+		id,
+		name,
+		prompt: `Vraag ${name}`,
+		added_at
+	});
+	const state = (ended_at: string | null, answered: string[] = []) =>
+		({
+			status: 'ready',
+			transcript: null,
+			started_at: '2026-12-08T09:00:00Z',
+			ended_at,
+			outputs: {
+				prompts: answered.map((name, index) => ({
+					id: `p${index}`,
+					name,
+					prompt: `Vraag ${name}`,
+					markdown: 'x'
+				}))
+			}
+		}) as MeetingState;
+
+	it('runs the prompts saved before the meeting ended that it has not answered', () => {
+		const list = [
+			saved('a', 'Mail', '2026-12-01T00:00:00Z'),
+			saved('b', 'Risico', '2026-12-08T09:30:00Z'),
+			saved('c', 'Later', '2026-12-09T00:00:00Z')
+		];
+		expect(promptsToRun(list, state('2026-12-08T10:00:00Z', ['Mail'])).map((p) => p.id)).toEqual([
+			'b'
+		]);
+		expect(promptsToRun(list, null)).toEqual([]);
+	});
+
+	it('never runs more than the agent keeps per meeting', () => {
+		const list = Array.from({ length: 4 }, (_, i) =>
+			saved(`s${i}`, `n${i}`, '2026-12-01T00:00:00Z')
+		);
+		const full = state(
+			'2026-12-08T10:00:00Z',
+			Array.from({ length: 8 }, (_, i) => `old${i}`)
+		);
+		expect(promptsToRun(list, full).map((p) => p.id)).toEqual(['s0', 's1']);
+	});
+
+	it('saves a prompt once and forgets it by its answer', () => {
+		const now = new Date('2026-12-08T12:00:00Z');
+		const one = withSavedPrompt([], { name: 'Mail', prompt: 'Schrijf' }, now, 'x');
+		expect(one).toEqual([
+			{ id: 'x', name: 'Mail', prompt: 'Schrijf', added_at: now.toISOString() }
+		]);
+		expect(withSavedPrompt(one, { name: 'Mail', prompt: 'Schrijf' }, now, 'y')).toEqual(one);
+		expect(withoutSavedPrompt(one, { name: 'Mail', prompt: 'Schrijf' })).toEqual([]);
 	});
 });

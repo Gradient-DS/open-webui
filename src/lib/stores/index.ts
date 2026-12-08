@@ -255,6 +255,8 @@ type OllamaModelDetails = {
 
 type Settings = {
 	composerTools?: import('$lib/utils/composerPreferences').ComposerPreferences;
+	/** [Gradient] Vergadering: the user's own prompts, run for every new meeting. */
+	meetingPrompts?: import('$lib/components/meetings/meeting').SavedPrompt[];
 	pinnedModels?: string[];
 	pinnedInputItems?: string[];
 	toolServers?: never[];
@@ -451,6 +453,8 @@ type Config = {
 		meeting_default_language?: string;
 		// [Gradient] Vergadering: the longest a recording may run, in minutes.
 		meeting_max_minutes?: number;
+		/** [Gradient] Meetings are kept as documents in each user's "Vergaderingen" knowledge base. */
+		meeting_knowledge_sync?: boolean;
 		feature_system_prompt?: boolean;
 		feature_models?: boolean;
 		feature_model_meters?: boolean;

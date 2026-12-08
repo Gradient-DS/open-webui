@@ -3168,6 +3168,9 @@ DEFAULT_CONFIG = {
     'google_drive.api_key': GOOGLE_DRIVE_API_KEY,
     'live_mail.enable': os.getenv('ENABLE_LIVE_MAIL', 'False').lower() == 'true',
     'live_documents.enable': os.getenv('ENABLE_LIVE_DOCUMENTS', 'False').lower() == 'true',
+    # [Gradient] Vergadering: the catalog model meeting inputs run on (summary, title, cleanup,
+    # speaker names, prompts). Empty, or a model the catalog no longer lists, leaves it to soev-api's chat default.
+    'meetings.model': os.getenv('MEETING_MODEL', '').strip(),
     # [Gradient] Council information search: the admin's switch, and the organization keys it searches
     # (Open Besluitvorming source keys; empty searches every organization).
     'council.enable': os.getenv('ENABLE_COUNCIL', 'False').lower() == 'true',

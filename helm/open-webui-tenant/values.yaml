@@ -283,6 +283,13 @@ openWebui:
     # before and then stops and finishes the meeting. Keep it within what the tenant's
     # transcription model takes in one call.
     meetingMaxMinutes: "120"
+    # Vergadering: the catalog model (e.g. "mistralai/mistral-large-3-675b-instruct-2512") its
+    # summaries, titles and prompts run on, until an admin picks one under Admin > Settings >
+    # Vergaderingen. Empty uses the chat default.
+    meetingModel: ""
+    # Vergadering: keep every user's meetings as documents in their private "Vergaderingen"
+    # knowledge base, so a chat can use them. Needs the knowledge feature.
+    meetingKnowledgeSync: "True"
     featureSystemPrompt: "False"
     featureModels: "True"
     # Show the per-model Quality/Speed meters + legend in the model picker.

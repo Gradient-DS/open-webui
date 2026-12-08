@@ -132,7 +132,8 @@ export const ADMIN_SETTINGS_TABS = [
 	'db',
 	'acceptance',
 	'external-agents',
-	'council'
+	'council',
+	'meetings'
 ] as const;
 
 // [Gradient] Analytics is a known modal tab, outside the tenant settings allowlist.
@@ -189,6 +190,15 @@ export function isAdminSettingsTabEnabled(tab: string): boolean {
 	// External Agents and council information (raadsinformatie) require AGENT_API_ENABLED on the backend.
 	if (tab === 'external-agents' || tab === 'council') {
 		return tabAllowed && Boolean($config?.features?.feature_agent_api_enabled);
+	}
+
+	// [Gradient] The meetings model is only there with the meetings feature, which runs on the agent API.
+	if (tab === 'meetings') {
+		return (
+			tabAllowed &&
+			Boolean($config?.features?.feature_agent_api_enabled) &&
+			isFeatureEnabled('meetings')
+		);
 	}
 
 	return tabAllowed;
