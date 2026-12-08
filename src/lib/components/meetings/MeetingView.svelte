@@ -959,6 +959,11 @@
 													{$i18n.t('Writing the summary…')}
 												</div>
 												<Skeleton />
+											{:else if !output && turns.length === 0}
+												<!-- Nothing to summarise: a summary of silence is made up. -->
+												<div class="py-12 text-center text-sm text-gray-500">
+													{$i18n.t('No speech was recognised.')}
+												</div>
 											{:else if !output}
 												<div class="py-12 text-center">
 													<div class="text-sm text-gray-900 dark:text-gray-100">

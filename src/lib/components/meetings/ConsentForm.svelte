@@ -130,10 +130,12 @@
 		if (destroyed || !usesMicrophone) return;
 		const run = previewRun;
 		heard = 'waiting';
+		// The check must test the microphone the recording will use.
+		const testing = micId;
 		let stream: MediaStream;
 		try {
 			stream = await navigator.mediaDevices.getUserMedia({
-				audio: micConstraints(micId, chosen === 'microphone')
+				audio: micConstraints(testing, chosen === 'microphone')
 			});
 		} catch (error) {
 			console.error(error);
@@ -146,9 +148,14 @@
 		}
 		preview = stream;
 		deviceLabel = stream.getAudioTracks()[0]?.label ?? '';
-		// With permission granted the device list carries names.
+		// With permission granted the device list carries ids and names, so the microphone chosen
+		// last time can be found only now. When that is another one, test that one instead.
 		await refreshMicrophones();
 		if (run !== previewRun) return;
+		if (micId !== testing) {
+			startPreview();
+			return;
+		}
 
 		previewContext = new AudioContext();
 		const analyser = previewContext.createAnalyser();
@@ -173,15 +180,22 @@
 	// A page opened without a click may start its audio context suspended: the first click wakes it.
 	const wake = () => previewContext?.resume().catch(() => {});
 
+	// A microphone plugged in or out can change the choice; the check follows it.
+	const onDeviceChange = async () => {
+		const before = micId;
+		await refreshMicrophones();
+		if (micId !== before && preview) startPreview();
+	};
+
 	onMount(() => {
 		startPreview();
-		navigator.mediaDevices?.addEventListener?.('devicechange', refreshMicrophones);
+		navigator.mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
 	});
 
 	onDestroy(() => {
 		destroyed = true;
 		stopPreview();
-		navigator.mediaDevices?.removeEventListener?.('devicechange', refreshMicrophones);
+		navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
 	});
 
 	// Switching between tab only and tab plus microphone starts or stops the check.
@@ -289,7 +303,16 @@
 					</div>
 				</div>
 
-				{#if microphones.length > 1 && heard !== 'denied'}
+				{#if heard === 'denied'}
+					<button
+						type="button"
+						class="shrink-0 rounded-lg px-2 py-1 text-sm text-gray-700 underline underline-offset-2 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+						onclick={startPreview}
+					>
+						{$i18n.t('Try again')}
+					</button>
+				{/if}
+				{#if microphones.length > 1}
 					<button
 						type="button"
 						class="shrink-0 rounded-lg px-2 py-1 text-sm text-gray-700 underline underline-offset-2 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
@@ -297,14 +320,6 @@
 						onclick={() => (choosingMic = !choosingMic)}
 					>
 						{$i18n.t('Change')}
-					</button>
-				{:else if heard === 'denied'}
-					<button
-						type="button"
-						class="shrink-0 rounded-lg px-2 py-1 text-sm text-gray-700 underline underline-offset-2 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
-						onclick={startPreview}
-					>
-						{$i18n.t('Try again')}
 					</button>
 				{/if}
 			</div>
