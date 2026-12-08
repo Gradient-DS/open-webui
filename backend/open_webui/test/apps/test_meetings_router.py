@@ -345,3 +345,32 @@ def test_without_a_listed_meeting_model_inputs_use_the_chat_default(monkeypatch,
     action = {'type': 'action', 'kind': 'summary'}
     assert client.post('/api/v1/meetings/thr-1/inputs', json={'input': action}).status_code == 202
     assert fake.calls[0][3] == {'input': action}
+
+
+def test_a_meeting_read_hands_the_meeting_to_the_knowledge_sync(monkeypatch):
+    """[Gradient] Every read offers the meeting to the "Vergaderingen" sync, which decides whether it is settled."""
+    from open_webui.routers import meetings
+
+    offered = []
+    monkeypatch.setattr(meetings.meeting_knowledge, 'schedule_sync', lambda *args: offered.append(args))
+    thread = {'status': {'state': 'idle'}, 'events': [{'type': 'meeting_state', 'payload': STATE}]}
+    client = _client(monkeypatch, FakeSoev(thread=thread))
+    response = client.get('/api/v1/meetings/thr-1')
+    assert response.status_code == 200
+    assert offered == [('u1', 'thr-1', {'status': 'idle', 'state': STATE})]
+
+
+def test_deleting_a_meeting_removes_its_knowledge_document(monkeypatch):
+    """[Gradient] The deleted meeting's document leaves the knowledge base; a failure there never blocks the delete."""
+    from open_webui.routers import meetings
+
+    forgotten = []
+
+    async def forget(user_id, meeting_id):
+        forgotten.append((user_id, meeting_id))
+        raise RuntimeError('soev-api down')
+
+    monkeypatch.setattr(meetings.meeting_knowledge, 'forget', forget)
+    client = _client(monkeypatch, FakeSoev())
+    assert client.delete('/api/v1/meetings/thr-1').status_code == 204
+    assert forgotten == [('u1', 'thr-1')]
