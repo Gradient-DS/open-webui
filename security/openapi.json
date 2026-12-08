@@ -10733,6 +10733,19 @@
         "title": "MeetingInput",
         "type": "object"
       },
+      "MeetingsConfigForm": {
+        "additionalProperties": false,
+        "properties": {
+          "MEETING_MODEL": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Meeting Model",
+            "type": "string"
+          }
+        },
+        "title": "MeetingsConfigForm",
+        "type": "object"
+      },
       "MemoryModel": {
         "description": "Pydantic mirror of the Memory table row.",
         "properties": {
@@ -32545,6 +32558,73 @@
           }
         ],
         "summary": "Set Invite Content",
+        "tags": [
+          "configs"
+        ]
+      }
+    },
+    "/api/v1/configs/meetings": {
+      "get": {
+        "operationId": "get_meetings_config_api_v1_configs_meetings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Meetings Config",
+        "tags": [
+          "configs"
+        ]
+      },
+      "post": {
+        "description": "The catalog model meeting inputs run on; empty is the chat default. A model the catalog no longer lists\nis not refused here: the meetings router leaves it out, so meetings keep running on the default.",
+        "operationId": "set_meetings_config_api_v1_configs_meetings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingsConfigForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Meetings Config",
         "tags": [
           "configs"
         ]

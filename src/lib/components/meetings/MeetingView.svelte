@@ -10,7 +10,8 @@
 
 	import { beforeNavigate, goto, replaceState } from '$app/navigation';
 	import dayjs from '$lib/dayjs';
-	import { mobile, showSidebar } from '$lib/stores';
+	import { mobile, settings, showSidebar } from '$lib/stores';
+	import { updateUserSettings } from '$lib/apis/users';
 	import {
 		LANGUAGE_UNSUPPORTED,
 		MeetingApiError,
@@ -31,6 +32,7 @@
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
 	import ArrowLeft from '$lib/components/icons/ArrowLeft.svelte';
 	import Clipboard from '$lib/components/icons/Clipboard.svelte';
+	import Plus from '$lib/components/icons/Plus.svelte';
 	import SidebarIcon from '$lib/components/icons/Sidebar.svelte';
 
 	import ConsentForm from './ConsentForm.svelte';
@@ -41,6 +43,7 @@
 	import { markdownToDocx } from './docx';
 	import { sendWhenIdle } from './recorder';
 	import { reduceStream, startStream, type OutputStream } from './stream';
+	import { ACCENT } from './styles';
 	import { attachesLeft, hasChanges, wordDiff, type DiffOp } from './diff';
 	import { finishMeeting } from './finish';
 	import { interruptedActions, nextChunkSeq, nextPart, partStore } from './parts';
@@ -58,6 +61,12 @@
 		groupTurns,
 		liveParts,
 		meetingTimes,
+		metadataMarkdown,
+		PROMPT_LIMITS,
+		promptsToRun,
+		withSavedPrompt,
+		withoutSavedPrompt,
+		type SavedPrompt,
 		outputMarkdown,
 		speakerName,
 		speakerNames,
@@ -69,6 +78,7 @@
 		type MeetingMeta,
 		type MeetingRead,
 		type MeetingState,
+		type PromptOutput,
 		type OutputKind
 	} from './meeting';
 
@@ -81,9 +91,13 @@
 	// The route remounts this view per id; `new` stays local after the shallow URL update.
 	const initialId = untrack(() => id);
 
-	// The report has two fixed tabs; the agent's other outputs (minutes, action items) are not shown.
-	type Tab = 'summary' | 'transcript';
-	type Pending = { kind: OutputKind; before: string; since: number; seen: boolean };
+	// The report has two fixed tabs, then one per answer to the user's own prompts (by output id);
+	// the agent's other outputs (minutes, action items) are not shown.
+	type Tab = string;
+	/** Not a tab: the answer to a prompt while it is being written. */
+	const ASKING = 'asking';
+	type Writing = OutputKind | 'prompt';
+	type Pending = { kind: Writing; before: string; since: number; seen: boolean };
 
 	let meetingId = $state<string | null>(initialId === 'new' ? null : initialId);
 	let read = $state<MeetingRead | null>(null);
@@ -97,6 +111,13 @@
 	let showMenu = $state(false);
 	let showChanges = $state(false);
 	let tab = $state<Tab>('summary');
+	// The "own prompt" form, shown in the content area instead of a tab.
+	let composing = $state(false);
+	let promptText = $state('');
+	let promptName = $state('');
+	let askedName = $state('');
+	let removingPrompt = $state<PromptOutput | null>(null);
+	let showRemovePrompt = $state(false);
 	let pending = $state<Pending | null>(null);
 	let outputStream = $state<OutputStream | null>(null);
 	let streamAbort: AbortController | null = null;
@@ -149,20 +170,25 @@
 	const recoveryActions = $derived(
 		interruptedActions({ localParts, liveParts: liveParts(meeting).length })
 	);
-	const activeAction = $derived<OutputKind | null>(
+	const activeAction = $derived<Writing | null>(
 		(outputStream && !outputStream.final ? outputStream.kind : null) ??
 			meeting?.pending_action ??
 			pending?.kind ??
 			null
 	);
+	const prompts = $derived(meeting?.outputs?.prompts ?? []);
+	const promptOf = (value: Tab) => prompts.find((output) => output.id === value) ?? null;
 	const speakers = $derived(meeting?.transcript?.speakers ?? []);
 	const turns = $derived(groupTurns(meeting?.transcript?.segments ?? []));
 	const changed = $derived(hasChanges(meeting?.transcript?.segments ?? []));
 	const live = $derived(liveParts(meeting));
 	const tabHasContent = $derived(
-		tab === 'transcript'
-			? (meeting?.transcript?.segments?.length ?? 0) > 0
-			: !!meeting?.outputs?.summary
+		!composing &&
+			(tab === 'transcript'
+				? (meeting?.transcript?.segments?.length ?? 0) > 0
+				: tab === 'summary'
+					? !!meeting?.outputs?.summary
+					: !!promptOf(tab)?.markdown)
 	);
 	const times = $derived(meetingTimes(meeting));
 	const fallbackTitle = $derived(
@@ -214,11 +240,17 @@
 	});
 
 	const tabLabel = (value: Tab) =>
-		value === 'transcript' ? $i18n.t('Transcript') : $i18n.t('Summary');
-	const TABS: Tab[] = ['summary', 'transcript'];
+		value === 'transcript'
+			? $i18n.t('Transcript')
+			: value === 'summary'
+				? $i18n.t('Summary')
+				: (promptOf(value)?.name ?? askedName);
+	const TABS = $derived<Tab[]>(['summary', 'transcript', ...prompts.map((output) => output.id)]);
 
-	const outputKey = (snapshot: MeetingState | null, kind: OutputKind) =>
-		JSON.stringify(snapshot?.outputs?.[kind] ?? null);
+	const outputKey = (snapshot: MeetingState | null, kind: Writing) =>
+		JSON.stringify(
+			(kind === 'prompt' ? snapshot?.outputs?.prompts : snapshot?.outputs?.[kind]) ?? null
+		);
 
 	const reducedMotion = () =>
 		typeof window !== 'undefined' &&
@@ -413,8 +445,62 @@
 
 	/** Runs an action on the turn's own stream so the output writes itself into its tab (C6). */
 	const runAction = async (kind: OutputKind) => {
-		if (!meetingId) return;
 		if (kind === 'summary') tab = kind;
+		await runOutput(kind, { type: 'action', kind, template_id: null });
+	};
+
+	/** Answers the user's own prompt; its answer becomes a tab of its own once written. */
+	const runPrompt = async () => {
+		const prompt = promptText.trim();
+		if (!prompt || activeAction) return;
+		const name = promptName.trim() || $i18n.t('Own prompt');
+		askedName = name;
+		composing = false;
+		tab = ASKING;
+		const final = await runOutput('prompt', { type: 'prompt', name, prompt });
+		const added = (final ?? meeting)?.outputs?.prompts?.at(-1);
+		const answered = added?.name === name && added.prompt === prompt;
+		if (tab === ASKING) tab = answered && added ? added.id : 'summary';
+		// A prompt the agent could not answer stays in the form, so it can be run again.
+		if (answered) {
+			promptText = '';
+			promptName = '';
+			await saveSavedPrompts(
+				withSavedPrompt(savedPrompts, { name, prompt }, new Date(), crypto.randomUUID())
+			);
+		} else {
+			composing = true;
+		}
+	};
+
+	// A tab whose answer was removed (here or in another window) falls back to the summary.
+	$effect(() => {
+		if (tab !== ASKING && !TABS.includes(tab)) untrack(() => (tab = 'summary'));
+	});
+
+	const removePrompt = async () => {
+		const target = removingPrompt;
+		removingPrompt = null;
+		if (!target) return;
+		if (tab === target.id) tab = 'summary';
+		await saveSavedPrompts(withoutSavedPrompt(savedPrompts, target));
+		await send({ type: 'remove_prompt', id: target.id });
+	};
+
+	// The user's own prompts, kept in their settings so every new meeting answers them.
+	const savedPrompts = $derived<SavedPrompt[]>($settings?.meetingPrompts ?? []);
+	const saveSavedPrompts = async (next: SavedPrompt[]) => {
+		if (JSON.stringify(next) === JSON.stringify(savedPrompts)) return;
+		settings.set({ ...$settings, meetingPrompts: next });
+		await updateUserSettings(localStorage.token, { ui: $settings }).catch((error) => {
+			console.error(error);
+			toast.error($i18n.t('Your prompt could not be saved for later meetings.'));
+		});
+	};
+
+	/** Streams one output turn into the open tab; the final snapshot, or null when the stream dropped. */
+	const runOutput = async (kind: Writing, input: MeetingInput): Promise<MeetingState | null> => {
+		if (!meetingId) return null;
 		const before = outputKey(meeting, kind);
 		let stream = startStream(kind);
 		outputStream = stream;
@@ -425,7 +511,7 @@
 				streamMeetingInput(
 					localStorage.token,
 					meetingId as string,
-					{ type: 'action', kind, template_id: null },
+					input,
 					(frame) => {
 						stream = reduceStream(stream, frame);
 						outputStream = stream;
@@ -440,11 +526,11 @@
 				)
 			);
 		} catch (error) {
-			if (controller.signal.aborted) return;
+			if (controller.signal.aborted) return null;
 			if (error instanceof MeetingApiError) {
 				toast.error(error.message);
 				outputStream = null;
-				return;
+				return null;
 			}
 			console.error('Output stream dropped', error);
 		} finally {
@@ -454,9 +540,11 @@
 			// The stream dropped before the result: the turn runs on, so poll for it as before.
 			pending = { kind, before, since: Date.now(), seen: false };
 		}
+		const final = stream.final;
 		outputStream = null;
 		await load();
 		schedule();
+		return final;
 	};
 
 	const saveSpeaker = async (label: string) => {
@@ -555,6 +643,11 @@
 	const exportMarkdown = (): string | null => {
 		if (!meeting) return null;
 		if (tab === 'transcript') return transcriptMarkdown(meta(), meeting, labels());
+		const answer = promptOf(tab);
+		if (answer) {
+			const body = `${metadataMarkdown(meta(), labels())}## ${answer.name}\n\n${answer.markdown.trim()}\n`;
+			return withSpeakerNames(body, speakers);
+		}
 		const summary = outputMarkdown(meta(), meeting, 'summary', labels());
 		return summary === null ? null : withSpeakerNames(summary, speakers);
 	};
@@ -564,7 +657,10 @@
 		const text =
 			tab === 'transcript'
 				? transcriptText(meeting)
-				: withSpeakerNames(meeting?.outputs?.summary?.markdown ?? '', speakers);
+				: withSpeakerNames(
+						(promptOf(tab)?.markdown ?? meeting?.outputs?.summary?.markdown) || '',
+						speakers
+					);
 		if (!text.trim()) {
 			toast.error($i18n.t('Not generated yet.'));
 			return;
@@ -630,15 +726,43 @@
 		tick().then(schedule);
 	});
 
+	// The agent suggests a title for a meeting started without one. soev-api takes a meeting's list
+	// title from inputs only, so the page confirms it with `set_title`, once; that clears the marker.
+	let titleConfirmed = false;
+	$effect(() => {
+		const suggested = meeting?.title_suggested ? meeting.title : null;
+		if (meeting?.status !== 'ready' || !suggested || titleConfirmed || sending || threadBusy)
+			return;
+		titleConfirmed = true;
+		untrack(() => {
+			titleSent = suggested;
+			send({ type: 'set_title', title: suggested }, { quiet: true });
+		});
+	});
+
 	// The summary is written once the transcript is ready, without asking; only once per visit, so a
 	// failed attempt leaves the button below instead of retrying in a loop.
 	let summaryRequested = false;
+	let summarySettled = $state(false);
 	$effect(() => {
 		if (meeting?.status !== 'ready' || meeting.outputs?.summary || summaryRequested) return;
 		if ((meeting.transcript?.segments?.length ?? 0) === 0) return;
 		if (activeAction || sending || threadBusy || pending) return;
 		summaryRequested = true;
-		untrack(() => runAction('summary'));
+		untrack(() => runAction('summary').finally(() => (summarySettled = true)));
+	});
+
+	// Then the user's saved prompts, one at a time, for a meeting that ended after they were saved.
+	// Each is tried once per visit, so one the agent cannot answer is not retried in a loop.
+	const promptsTried = new Set<string>();
+	$effect(() => {
+		if (meeting?.status !== 'ready' || (meeting.transcript?.segments?.length ?? 0) === 0) return;
+		if (!meeting.outputs?.summary && !summarySettled) return;
+		if (activeAction || sending || threadBusy || pending) return;
+		const next = promptsToRun(savedPrompts, meeting).find((entry) => !promptsTried.has(entry.id));
+		if (!next) return;
+		promptsTried.add(next.id);
+		untrack(() => runOutput('prompt', { type: 'prompt', name: next.name, prompt: next.prompt }));
 	});
 
 	// Arrow keys move between the tabs, as in any tab list.
@@ -665,6 +789,75 @@
 	confirmLabel={$i18n.t('Delete')}
 	onConfirm={remove}
 />
+
+<ConfirmDialog
+	bind:show={showRemovePrompt}
+	title={$i18n.t('Remove this tab?')}
+	message={$i18n.t(
+		'The answer to "{{name}}" is deleted from this meeting, and the prompt no longer runs for new meetings.',
+		{ name: removingPrompt?.name ?? '' }
+	)}
+	confirmLabel={$i18n.t('Remove')}
+	onConfirm={removePrompt}
+/>
+
+{#snippet promptForm()}
+	<form
+		class="flex max-w-2xl flex-col gap-4"
+		onsubmit={(event) => {
+			event.preventDefault();
+			runPrompt();
+		}}
+	>
+		<label class="block">
+			<span class="mb-2 block text-sm font-medium text-gray-800 dark:text-gray-200">
+				{$i18n.t('Your prompt')}
+			</span>
+			<!-- svelte-ignore a11y_autofocus -->
+			<textarea
+				class="w-full resize-y rounded-lg bg-gray-50 px-4 py-2 text-sm outline-hidden dark:bg-gray-850 dark:text-gray-300"
+				rows="4"
+				maxlength={PROMPT_LIMITS.prompt}
+				autofocus
+				bind:value={promptText}
+				placeholder={$i18n.t('E.g. Write an email to the client with the agreements we made')}
+			></textarea>
+		</label>
+		<label class="block">
+			<span class="mb-2 block text-sm font-medium text-gray-800 dark:text-gray-200">
+				{$i18n.t('Tab name')}
+			</span>
+			<input
+				class="w-full rounded-lg bg-gray-50 px-4 py-2 text-sm outline-hidden dark:bg-gray-850 dark:text-gray-300"
+				type="text"
+				maxlength={PROMPT_LIMITS.name}
+				bind:value={promptName}
+				placeholder={$i18n.t('E.g. Email to client')}
+			/>
+		</label>
+		<div class="flex flex-wrap items-center gap-2">
+			<button
+				type="submit"
+				class="rounded-full px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 {ACCENT}"
+				disabled={!promptText.trim() || !!activeAction || sending || threadBusy}
+			>
+				{$i18n.t('Run')}
+			</button>
+			<button
+				type="button"
+				class="rounded-full px-4 py-2 text-sm text-gray-700 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-850"
+				onclick={() => (composing = false)}
+			>
+				{$i18n.t('Cancel')}
+			</button>
+		</div>
+		<div class="text-xs text-gray-500">
+			{$i18n.t(
+				'The answer is written from the transcript. The prompt is saved and runs by itself for your next meetings.'
+			)}
+		</div>
+	</form>
+{/snippet}
 
 {#snippet liveTranscript(recordingNow: boolean)}
 	<!-- The list stays mounted so only paragraphs that arrive later fade in (local transitions). -->
@@ -910,22 +1103,61 @@
 									<div
 										class="flex items-end justify-between gap-3 border-b border-gray-100 dark:border-gray-850"
 									>
-										<div class="flex gap-5" role="tablist" aria-label={$i18n.t('Report')}>
-											{#each TABS as value (value)}
-												<button
-													type="button"
-													role="tab"
-													id="meeting-tab-{value}"
-													aria-selected={tab === value}
-													aria-controls="meeting-panel"
-													tabindex={tab === value ? 0 : -1}
-													class={tabClass(tab === value)}
-													onclick={() => (tab = value)}
-													onkeydown={onTabKey}
-												>
-													{tabLabel(value)}
-												</button>
-											{/each}
+										<div class="flex min-w-0 items-end gap-5 overflow-x-auto scrollbar-none">
+											<div class="flex gap-5" role="tablist" aria-label={$i18n.t('Report')}>
+												{#each TABS as value (value)}
+													<button
+														type="button"
+														role="tab"
+														id="meeting-tab-{value}"
+														aria-selected={!composing && tab === value}
+														aria-controls="meeting-panel"
+														tabindex={tab === value ? 0 : -1}
+														class="{tabClass(
+															!composing && tab === value
+														)} max-w-48 shrink-0 truncate"
+														onclick={() => {
+															tab = value;
+															composing = false;
+														}}
+														onkeydown={onTabKey}
+													>
+														{tabLabel(value)}
+													</button>
+												{/each}
+											</div>
+											{#if tab === ASKING && !composing}
+												<span class="{tabClass(true)} max-w-48 shrink-0 truncate">{askedName}</span>
+											{/if}
+											<button
+												type="button"
+												class="-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-1 pt-1 pb-2 text-sm transition outline-hidden disabled:cursor-not-allowed disabled:opacity-50 {composing
+													? 'border-sky-500 text-gray-900 dark:border-sky-400 dark:text-gray-100'
+													: 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}"
+												aria-label={$i18n.t('Add own prompt')}
+												aria-expanded={composing}
+												aria-controls="meeting-panel"
+												disabled={prompts.length >= PROMPT_LIMITS.outputs ||
+													activeAction === 'prompt'}
+												title={prompts.length >= PROMPT_LIMITS.outputs
+													? $i18n.t(
+															'A meeting keeps at most {{count}} own prompts. Remove one first.',
+															{
+																count: PROMPT_LIMITS.outputs
+															}
+														)
+													: $i18n.t('Add own prompt')}
+												onclick={() => (composing = true)}
+											>
+												<Plus className="size-3.5" strokeWidth="2" />
+												{$i18n.t('Add')}
+											</button>
+											{#if activeAction === 'prompt' && tab !== ASKING}
+												<span class="flex shrink-0 items-center gap-1.5 pb-2 text-xs text-gray-500">
+													<Spinner className="size-3" />
+													{$i18n.t('Running your prompts…')}
+												</span>
+											{/if}
 										</div>
 
 										{#if tab === 'transcript' && changed}
@@ -944,7 +1176,9 @@
 										role="tabpanel"
 										aria-labelledby="meeting-tab-{tab}"
 									>
-										{#if tab === 'summary'}
+										{#if composing}
+											{@render promptForm()}
+										{:else if tab === 'summary'}
 											{@const output = meeting.outputs?.summary}
 											{#if outputStream && outputStream.kind === 'summary' && !outputStream.final && outputStream.text}
 												<div class="markdown-prose">
@@ -986,7 +1220,7 @@
 													/>
 												</div>
 											{/if}
-										{:else}
+										{:else if tab === 'transcript'}
 											<div class="space-y-5">
 												{#each turns as turn, index (index)}
 													<div in:fly|global={revealIn('transcript', index, turns.length)}>
@@ -1016,6 +1250,48 @@
 													</div>
 												{/each}
 											</div>
+										{:else if tab === ASKING}
+											{#if outputStream?.kind === 'prompt' && !outputStream.final && outputStream.text}
+												<div class="markdown-prose">
+													<Markdown
+														id={`meeting-${meetingId}-prompt-stream`}
+														content={withSpeakerNames(outputStream.text, speakers)}
+														done={false}
+													/>
+												</div>
+											{:else}
+												<div class="mb-3 text-sm text-gray-500">
+													{$i18n.t('Working on your prompt…')}
+												</div>
+												<Skeleton />
+											{/if}
+										{:else}
+											{@const answer = promptOf(tab)}
+											{#if answer}
+												<div class="mb-4 flex items-start justify-between gap-3">
+													<div class="min-w-0 text-xs leading-5 text-gray-500">
+														<span class="font-medium">{$i18n.t('Your prompt')}:</span>
+														{answer.prompt}
+													</div>
+													<button
+														type="button"
+														class="shrink-0 rounded text-xs text-gray-500 underline underline-offset-2 transition hover:text-gray-900 disabled:opacity-50 dark:hover:text-gray-100"
+														disabled={sending || threadBusy}
+														onclick={() => {
+															removingPrompt = answer;
+															showRemovePrompt = true;
+														}}
+													>
+														{$i18n.t('Remove tab')}
+													</button>
+												</div>
+												<div class="markdown-prose">
+													<Markdown
+														id={`meeting-${meetingId}-${answer.id}`}
+														content={withSpeakerNames(answer.markdown, speakers)}
+													/>
+												</div>
+											{/if}
 										{/if}
 									</div>
 								</div>

@@ -5,7 +5,7 @@ export type StreamFrame = { event: string; data: unknown };
 
 export type OutputStream = {
 	/** The output the deltas belong to (from the progress snapshot, else the one asked for). */
-	kind: OutputKind;
+	kind: OutputKind | 'prompt';
 	/** Markdown written so far. */
 	text: string;
 	/** The final snapshot; once set, it is the source of truth. */
@@ -15,7 +15,7 @@ export type OutputStream = {
 	error: string | null;
 };
 
-export const startStream = (kind: OutputKind): OutputStream => ({
+export const startStream = (kind: OutputKind | 'prompt'): OutputStream => ({
 	kind,
 	text: '',
 	final: null,

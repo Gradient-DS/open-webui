@@ -8,7 +8,7 @@
 
 	import { goto } from '$app/navigation';
 	import dayjs from '$lib/dayjs';
-	import { mobile, showSidebar } from '$lib/stores';
+	import { config, mobile, showSidebar } from '$lib/stores';
 	import { deleteMeeting } from '$lib/apis/meetings';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
@@ -113,6 +113,16 @@
 		<div class="mt-1 text-sm text-gray-500">
 			{$i18n.t('Record a conversation and get a summary straight away.')}
 		</div>
+		{#if $config?.features?.meeting_knowledge_sync}
+			<div class="mt-1 text-sm text-gray-500">
+				{$i18n.t('Your reports are also kept in Knowledge, under')}
+				<a
+					href="/workspace/knowledge"
+					class="rounded underline underline-offset-2 transition hover:text-gray-900 dark:hover:text-gray-100"
+					>{$i18n.t('Meetings')}</a
+				>{$i18n.t(', so you can use them in a chat.')}
+			</div>
+		{/if}
 
 		<div class="mt-6 grid gap-3 sm:grid-cols-2">
 			<StartCard
