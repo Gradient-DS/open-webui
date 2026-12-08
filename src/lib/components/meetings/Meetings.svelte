@@ -128,7 +128,7 @@
 				description={$i18n.t('Teams, Meet or Zoom in a browser tab')}
 				hint={can.tabAudio
 					? null
-					: $i18n.t('Not available in your browser. Use Chrome or Edge on a computer.')}
+					: $i18n.t('Not available in this browser. Use Chrome or Edge on a computer.')}
 				illustration="online"
 			/>
 		</div>
