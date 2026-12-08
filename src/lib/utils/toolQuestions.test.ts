@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { isToolQuestion, shownValue, waitingQuestion, type ToolQuestion } from './toolQuestions';
+import {
+	coveredAhead,
+	isToolQuestion,
+	shownValue,
+	takeCovered,
+	waitingQuestion,
+	type ToolQuestion
+} from './toolQuestions';
 
 const question: ToolQuestion = {
 	id: 'root:4',
@@ -37,4 +44,28 @@ it('shows text as written and anything else as JSON', () => {
 	expect(shownValue({ at: [1, 2] })).toBe('{"at":[1,2]}');
 	expect(isToolQuestion(question)).toBe(true);
 	expect(isToolQuestion({ id: 'root:4' })).toBe(false);
+});
+
+it('a yes to all covers each listed call once, with exactly the values the card showed', () => {
+	const asked = (id: string, title: string): ToolQuestion => ({
+		...question,
+		id: `root:${id}`,
+		call: { id, name: 'my_cal_add_event', arguments: { title } }
+	});
+	const card = { ...question, also: [asked('c3', 'Second'), asked('c4', 'Third')] };
+
+	const covered = coveredAhead(card);
+	expect(takeCovered(covered, asked('c3', 'Second'))).toBe(true);
+	// One yes, one call: the same question a second time is asked again.
+	expect(takeCovered(covered, asked('c3', 'Second'))).toBe(false);
+	// Asking about anything else ended what was left of the yes.
+	expect(takeCovered(covered, asked('c4', 'Third'))).toBe(false);
+
+	// The same call id with other values is not what the user said yes to.
+	expect(takeCovered(coveredAhead(card), asked('c3', 'Changed'))).toBe(false);
+	// The card's own call is answered by the click itself, and no card or no yes covers nothing.
+	expect(takeCovered(coveredAhead(card), question)).toBe(false);
+	expect(takeCovered(coveredAhead(card), null)).toBe(false);
+	expect(takeCovered(undefined, asked('c3', 'Second'))).toBe(false);
+	expect(coveredAhead(question).size).toBe(0);
 });

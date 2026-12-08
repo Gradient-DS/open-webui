@@ -135,8 +135,12 @@
 	import { answerQuestion, AnswerRefused } from '$lib/apis/questions'; // [Claude] GRA-892
 	import {
 		TOOL_QUESTION,
+		coveredAhead,
+		takeCovered,
 		waitingQuestion,
-		type AnswerToolQuestion
+		type AnswerOutcome,
+		type AnswerToolQuestion,
+		type ToolQuestion
 	} from '$lib/utils/toolQuestions';
 	import { updateThreadReasoning, retainReasoningTiming } from '$lib/utils/threadReasoning';
 	import { threadAPI } from '$lib/apis/threads';
@@ -926,7 +930,47 @@
 
 	// [Claude] GRA-892: a message's card answers the agent's question; the turn then streams on into that message,
 	// through the socket as a chat task, or (platform threads, temporary chats) in the answer's own response.
-	const answerToolQuestion: AnswerToolQuestion = async (messageId, question, approve) => {
+	// A yes to all covers the calls its card listed; their questions are answered as they come, one by one.
+	const coveredCalls = new Map<string, Set<string>>();
+	const answering = new Set<string>();
+
+	const answerToolQuestion: AnswerToolQuestion = async (
+		messageId,
+		question,
+		approve,
+		all = false
+	) => {
+		if (approve && all) coveredCalls.set(messageId, coveredAhead(question));
+		else coveredCalls.delete(messageId);
+		return answerCovered(messageId, question, approve);
+	};
+
+	// Send one answer, then a yes to each question that follows on the message while a yes to all covers its call.
+	const answerCovered = async (
+		messageId: string,
+		question: ToolQuestion,
+		approve: boolean
+	): Promise<AnswerOutcome> => {
+		answering.add(messageId);
+		try {
+			let outcome = await sendToolAnswer(messageId, question, approve);
+			while (outcome.ok) {
+				const next = history.messages[messageId]?.question;
+				if (!takeCovered(coveredCalls.get(messageId), next)) break;
+				outcome = await sendToolAnswer(messageId, next as ToolQuestion, true);
+			}
+			if (!outcome.ok) coveredCalls.delete(messageId);
+			return outcome;
+		} finally {
+			answering.delete(messageId);
+		}
+	};
+
+	const sendToolAnswer = async (
+		messageId: string,
+		question: ToolQuestion,
+		approve: boolean
+	): Promise<AnswerOutcome> => {
 		const conversation = $chatId;
 		if (!conversation || !history.messages[messageId]) {
 			return {
@@ -1744,6 +1788,16 @@
 				} else if (type === 'chat:message:question') {
 					// [Claude] GRA-892: the agent's question before a tool call that changes data, or none.
 					message.question = data?.question ?? null;
+					// A question that arrives after its answer's request ended (a saved chat's socket) and that a yes
+					// to all covers is answered here; one that arrives while the answer still streams, by its sender.
+					if (
+						!answering.has(message.id) &&
+						takeCovered(coveredCalls.get(message.id), message.question)
+					) {
+						void answerCovered(message.id, message.question, true).then((outcome) => {
+							if (!outcome.ok) toast.error(outcome.message);
+						});
+					}
 				} else if (type === 'chat:message:tasks') {
 					chatTasks = data.tasks;
 				} else if (type === 'chat:message:embeds' || type === 'embeds') {

@@ -40,7 +40,9 @@
 	// The server's own name as the picker lists it, once known; until then its short name.
 	let listedName = $state<string | null>(null);
 	const serverName = $derived(listedName ?? question.server);
-	let busy = $state<boolean | null>(null);
+	// Which button was pressed: yes, no, or yes to all.
+	let busy = $state<'yes' | 'no' | 'all' | null>(null);
+	const also = $derived(question.also ?? []);
 	let refusal = $state<string | null>(null);
 
 	$effect(() => {
@@ -59,12 +61,12 @@
 
 	const values = $derived(Object.entries(question.call.arguments ?? {}));
 
-	async function respond(approve: boolean) {
+	async function respond(approve: boolean, all = false) {
 		if (!answer || busy !== null) return;
-		busy = approve;
+		busy = all ? 'all' : approve ? 'yes' : 'no';
 		refusal = null;
 		try {
-			const outcome = await answer(messageId, question, approve);
+			const outcome = await answer(messageId, question, approve, all);
 			if (!outcome.ok) {
 				if (outcome.ended) toast.error(outcome.message);
 				else refusal = outcome.message;
@@ -108,6 +110,27 @@
 		<div class="mt-2 text-xs text-gray-500 dark:text-gray-400">{$i18n.t('No values.')}</div>
 	{/if}
 
+	{#if also.length > 0}
+		<div class="mt-2 text-xs font-medium text-gray-700 dark:text-gray-300">
+			{$i18n.t('The assistant then also wants to run:')}
+		</div>
+		<ul class="mt-1 space-y-1">
+			{#each also as next (next.call.id)}
+				<li class="rounded-lg bg-white/70 px-2.5 py-1.5 text-xs dark:bg-gray-900/40">
+					<span class="font-medium text-gray-900 dark:text-gray-100">{next.tool}</span>
+					{#each Object.entries(next.call.arguments ?? {}) as [name, value] (name)}
+						<div class="flex gap-2">
+							<span class="font-mono text-gray-500 dark:text-gray-400 break-all">{name}</span>
+							<span class="whitespace-pre-wrap break-words text-gray-900 dark:text-gray-100">
+								{shownValue(value)}
+							</span>
+						</div>
+					{/each}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
 	<div class="mt-2 text-xs text-gray-600 dark:text-gray-400">
 		{$i18n.t('This tool can change data. Nothing runs until you answer.')}
 	</div>
@@ -119,15 +142,27 @@
 			disabled={busy !== null || !answer}
 			onclick={() => respond(true)}
 		>
-			{busy === true ? $i18n.t('Sending…') : $i18n.t('Yes')}
+			{busy === 'yes' ? $i18n.t('Sending…') : $i18n.t('Yes')}
 		</button>
+		{#if also.length > 0}
+			<button
+				type="button"
+				class="rounded-lg border border-gray-900 px-3 py-1 text-sm font-medium text-gray-900 transition hover:bg-gray-100 disabled:opacity-50 dark:border-gray-200 dark:text-gray-100 dark:hover:bg-gray-800"
+				disabled={busy !== null || !answer}
+				onclick={() => respond(true, true)}
+			>
+				{busy === 'all'
+					? $i18n.t('Sending…')
+					: $i18n.t('Yes to all {{count}}', { count: also.length + 1 })}
+			</button>
+		{/if}
 		<button
 			type="button"
 			class="rounded-lg border border-gray-300 px-3 py-1 text-sm font-medium text-gray-800 transition hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
 			disabled={busy !== null || !answer}
 			onclick={() => respond(false)}
 		>
-			{busy === false ? $i18n.t('Sending…') : $i18n.t('No')}
+			{busy === 'no' ? $i18n.t('Sending…') : $i18n.t('No')}
 		</button>
 	</div>
 
