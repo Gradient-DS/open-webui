@@ -5,6 +5,7 @@ The meeting stays in soev-api; nothing is written to OWUI storage, files or the 
 
 import datetime as dt
 import logging
+import re
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -109,27 +110,44 @@ def _action(item: dict) -> str:
     return f'- {item.get("task", "")}' + (f' ({extra})' if extra else '')
 
 
-def _outputs(state: dict) -> list[str]:
+def _named(text: str, names: dict) -> str:
+    """Speaker labels in a written output replaced by the names given since; "Spreker 1" never matches "Spreker 12"."""
+    for label, name in names.items():
+        if label and name and name != label:
+            text = re.sub(re.escape(label) + r'(?![0-9])', lambda _: name, text)
+    return text
+
+
+def _section(heading: str, markdown: str) -> list[str]:
+    """An output under its heading; one that opens with headings of its own (the summary's sections) keeps them."""
+    body = markdown.strip()
+    return ['', body] if body.startswith('#') else ['', f'## {heading}', '', body]
+
+
+def _outputs(state: dict, names: dict) -> list[str]:
+    """The written outputs, then the answers to the user's own prompts, each under its own heading."""
+    outputs = state.get('outputs') or {}
     lines: list[str] = []
     for kind, heading in OUTPUT_TITLES.items():
-        output = (state.get('outputs') or {}).get(kind)
+        output = outputs.get(kind)
         if not output:
             continue
-        lines += ['', f'## {heading}', '']
         if kind == 'actions':
-            lines += [_action(item) for item in output.get('items') or []]
+            lines += ['', f'## {heading}', '', *[_named(_action(item), names) for item in output.get('items') or []]]
         else:
-            lines.append((output.get('markdown') or '').strip())
+            lines += _section(heading, _named(output.get('markdown') or '', names))
+    for answer in outputs.get('prompts') or []:
+        lines += _section(answer.get('name') or 'Opdracht', _named(answer.get('markdown') or '', names))
     return lines
 
 
 def render_meeting(state: dict) -> tuple[str, str]:
-    """Title and Markdown: metadata, the clean transcript as speaker turns, and any outputs."""
+    """Title and Markdown: metadata, the outputs and answers to the user's prompts, then the clean transcript."""
     started = _local(state.get('started_at') or (state.get('consent') or {}).get('at'), _zone(state))
     title = state.get('title') or (f'Vergadering van {started:%d-%m-%Y}' if started else 'Vergadering')
     speakers = (state.get('transcript') or {}).get('speakers') or []
     names = {s.get('label'): s.get('name') or s.get('label') for s in speakers}
-    lines = _header(state, title, names) + _transcript(state, names) + _outputs(state)
+    lines = _header(state, title, names) + _outputs(state, names) + _transcript(state, names)
     return title, '\n'.join(lines).strip() + '\n'
 
 
