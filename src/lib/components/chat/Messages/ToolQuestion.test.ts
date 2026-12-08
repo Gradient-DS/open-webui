@@ -66,3 +66,30 @@ it('names the tool alone when the called name matches none of the chosen servers
 	const body = await show({ ...question, source: null, server: null, tool: 'other_tool' });
 	expect(body).toContain('Allow the assistant to run other_tool?');
 });
+
+it.each([
+	['en-US', 'The assistant then also wants to run:', '>Yes to all 3<'],
+	['nl-NL', 'De assistent wil daarna ook uitvoeren:', '>Ja op alle 3<']
+])(
+	'lists the calls that follow and offers one yes for all (%s)',
+	async (language, heading, all) => {
+		const next = (id: string, title: string) => ({
+			...question,
+			call: { id, name: 'my_cal_add_event', arguments: { title } }
+		});
+		const body = await show(
+			{ ...question, also: [next('c3', 'Second <i>visit</i>'), next('c4', 'Third visit')] },
+			language
+		);
+		expect(body).toContain(heading);
+		expect(body).toContain(all);
+		expect(body).toContain('Second &lt;i>visit&lt;/i>');
+		expect(body).toContain('Third visit');
+	}
+);
+
+it('offers no yes to all for a single call', async () => {
+	const body = await show({ ...question, also: [] });
+	expect(body).not.toContain('Yes to all');
+	expect(body).not.toContain('also wants to run');
+});

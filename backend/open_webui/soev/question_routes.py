@@ -184,7 +184,7 @@ async def refresh_questions(chat_id: str, chat: dict, user_id: str, *, owner_id:
             events = [event for event in thread.get('events') or [] if event.get('stream') == 'root']
             opening = tool_questions.opening_input(events)
             offered = tool_questions.offered_tools(((opening or {}).get('payload') or {}).get('payload'))
-            current = tool_questions.waiting_card(thread.get('status'), offered)
+            current = tool_questions.waiting_card(thread.get('status'), offered, tool_questions.output_calls(events))
         if current != message['question']:
             message['question'] = current
             await Chats.upsert_message_to_chat_by_id_and_message_id(

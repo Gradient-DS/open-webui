@@ -1703,6 +1703,8 @@ class AgentTurn:
         # [Claude] Calls of the last model output, shown as running once its reasoning and text are out, so a
         # call's status never lands above the thoughts that led to it.
         self.pending_calls: list[dict] = []
+        # [Claude] The tool calls of the last model output: a question's card lists the calls asked about after it.
+        self.output_calls: list[Any] = []
         # [Claude] Done lines of calls whose output landed, held until the model thinks again or moves on.
         self.settling: list[dict[str, Any]] = []
         self.model: str | None = None
@@ -2256,7 +2258,7 @@ class AgentTurn:
         opening = tool_questions.opening_input(events)
         if status.get('state') == tool_questions.WAITING:
             offered = tool_questions.offered_tools(((opening or {}).get('payload') or {}).get('payload'))
-            card = tool_questions.waiting_card(status, offered)
+            card = tool_questions.waiting_card(status, offered, tool_questions.output_calls(events))
             parent = self.metadata.get('parent_message_id')
             if card is not None and parent:
                 await self.show_question(card, message_id=parent)
@@ -2444,6 +2446,7 @@ class AgentTurn:
     async def model_output(self, payload: dict) -> list[dict[str, Any]]:
         await self.settle()
         self.pending_calls = list(payload.get('tool_calls', []))
+        self.output_calls = list(self.pending_calls)
         reasoning = self.remaining_reasoning(payload.get('reasoning') or '')
         content, partial = payload['content'], self.partial
         citations = (payload.get('citations') or [])[self.streamed_citations :]
@@ -2506,7 +2509,11 @@ class AgentTurn:
         held = self.release()
         chunks: list[dict[str, Any]] = [_chunk({'content': held})] if held else []
         state = event.data.get('state')
-        card = tool_questions.waiting_card(event.data, self.offered) if event.event == 'status' else None
+        card = (
+            tool_questions.waiting_card(event.data, self.offered, self.output_calls)
+            if event.event == 'status'
+            else None
+        )
         if card is not None:
             await self.ask(card)
             await self.summarize()
@@ -2565,7 +2572,8 @@ class AgentTurn:
         events = [event for event in thread.get('events') or [] if event.get('stream') == 'root']
         opening = tool_questions.opening_input(events)
         self.offered = tool_questions.offered_tools(((opening or {}).get('payload') or {}).get('payload'))
-        card = tool_questions.waiting_card(status, self.offered)
+        self.output_calls = tool_questions.output_calls(events)
+        card = tool_questions.waiting_card(status, self.offered, self.output_calls)
         if card is None or card['id'] != answering:
             # Answered or ended elsewhere: the message shows the question its thread waits on now, if any.
             self.answering = card

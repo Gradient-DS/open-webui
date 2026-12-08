@@ -159,7 +159,8 @@ def _asked(thread: dict | None) -> tuple[dict, dict | None]:
     status = thread.get('status')
     opening = tool_questions.opening_input(events)
     offered = tool_questions.offered_tools(((opening or {}).get('payload') or {}).get('payload'))
-    return tool_questions.outcomes(events, status), tool_questions.waiting_card(status, offered)
+    card = tool_questions.waiting_card(status, offered, tool_questions.output_calls(events))
+    return tool_questions.outcomes(events, status), card
 
 
 def _statuses(

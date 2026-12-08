@@ -84,6 +84,7 @@ CARD = {
     'server': 'my_cal',
     'tool': 'add-event',
     'description': 'Add an event to the calendar.',
+    'also': [],
 }
 
 
@@ -619,3 +620,42 @@ async def test_an_answer_to_a_question_that_was_replaced_shows_the_one_that_wait
     assert questions(chat) == [following]
     assert chat.messages['chat', 'a1']['question'] == following
     assert answers(chat)[-1][1]['answering'] == QUESTION
+
+
+def test_the_card_lists_the_calls_the_agent_asks_about_next() -> None:
+    """One model output with a reading call and three writing ones: the first question's card names the two that
+    follow, the second's the last, and a call to a tool outside the turn's servers is never listed."""
+    tools = tool_questions.offered_tools({'tool_sources': [GROUP]})
+    second, third = {'title': 'Dentist 2'}, {'title': 'Dentist 3'}
+    calls = [
+        {'id': 'c2', 'name': 'my_cal_add_event', 'arguments': ARGUMENTS},
+        {'id': 'c1', 'name': 'my_cal_list_events', 'arguments': {}},
+        {'id': 'c3', 'name': 'my_cal_add_event', 'arguments': second},
+        {'id': 'c9', 'name': 'search_web', 'arguments': {}},
+        {'id': 'c4', 'name': 'my_cal_add_event', 'arguments': third},
+    ]
+    events = [
+        {
+            'type': 'model_output',
+            'stream': 'root',
+            'payload': {'tool_calls': [{'id': 'c0', 'name': 'my_cal_add_event'}]},
+        },
+        {'type': 'model_output', 'stream': 'sub', 'payload': {'tool_calls': []}},
+        {'type': 'model_output', 'stream': 'root', 'payload': {'tool_calls': calls}},
+    ]
+    assert tool_questions.output_calls(events) == calls
+    name, payload = request()
+    frame = {'id': QUESTION, 'type': name, 'payload': payload}
+    status = {'state': 'waiting', 'pending': [frame]}
+    also = tool_questions.waiting_card(status, tools, calls)['also']
+    assert [(each['call']['id'], each['call']['arguments'], each['tool']) for each in also] == [
+        ('c3', second, 'add-event'),
+        ('c4', third, 'add-event'),
+    ]
+    assert also[0]['server'] == 'my_cal' and also[0]['source'] == SERVER
+    name, payload = request('c3', arguments=second)
+    later = tool_questions.card({'id': 'root:8', 'type': name, 'payload': payload}, tools, calls)
+    assert [each['call']['id'] for each in later['also']] == ['c4']
+    # Without the model output's calls, or for a call it does not list, the card stands alone.
+    assert tool_questions.waiting_card(status, tools)['also'] == []
+    assert tool_questions.card(frame, tools, calls[2:])['also'] == []

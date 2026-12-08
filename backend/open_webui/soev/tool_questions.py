@@ -24,7 +24,8 @@ def offered_tools(turn_input: Any) -> dict[str, dict[str, Any]]:
     """The MCP tools a turn offered, by the name the model calls them: the group's short name, `_`, the tool's.
 
     Each holds the server's id (`source`), its short name (`server`), the server's own name for the tool
-    (`tool`) and the tool's description."""
+    (`tool`), the tool's description and whether the agent asks before it runs it (`asks`: every tool its server
+    did not label read-only)."""
     tools: dict[str, dict[str, Any]] = {}
     groups = turn_input.get('tool_sources') if isinstance(turn_input, dict) else None
     for group in groups if isinstance(groups, list) else []:
@@ -38,6 +39,7 @@ def offered_tools(turn_input: Any) -> dict[str, dict[str, Any]]:
                 'server': group['group'],
                 'tool': tool['server_name'] if isinstance(tool.get('server_name'), str) else tool['name'],
                 'description': tool['description'] if isinstance(tool.get('description'), str) else '',
+                'asks': tool.get('read_only_hint') is not True,
             }
     return tools
 
@@ -54,17 +56,9 @@ def asked_call(frame: Any) -> dict[str, Any] | None:
     return {'id': call['id'], 'name': call['name'], 'arguments': arguments if isinstance(arguments, dict) else {}}
 
 
-def card(frame: Any, tools: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
-    """The card for a waiting request frame that asks to allow a tool call; None for any other request.
-
-    `id` is what the answer names in `answering`; `call` is the call exactly as it runs after a yes. `server` and
-    `source` are null when the called name matches none of the turn's MCP tools; `tool` is then the called name."""
-    call = asked_call(frame)
-    if call is None or not isinstance(frame.get('id'), str):
-        return None
+def _named(call: dict[str, Any], tools: dict[str, dict[str, Any]]) -> dict[str, Any]:
     offered = tools.get(call['name']) or {}
     return {
-        'id': frame['id'],
         'call': call,
         'source': offered.get('source'),
         'server': offered.get('server'),
@@ -73,13 +67,54 @@ def card(frame: Any, tools: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     }
 
 
-def waiting_card(status: Any, tools: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+def output_calls(events: list[dict[str, Any]]) -> list[Any]:
+    """The tool calls of the last model output on a thread's root stream: the calls the agent is working through."""
+    outputs = [event for event in events if event.get('type') == 'model_output' and event.get('stream') == 'root']
+    calls = ((outputs[-1].get('payload') or {}).get('tool_calls') if outputs else None) or []
+    return calls if isinstance(calls, list) else []
+
+
+def _later(call: dict[str, Any], calls: list[Any] | None, tools: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The calls the agent asks about after `call`: those listed behind it in the same model output whose tool is
+    one of the turn's MCP tools that its server did not label read-only."""
+    listed = [
+        {'id': each['id'], 'name': each['name'], 'arguments': each.get('arguments')}
+        for each in calls or []
+        if isinstance(each, dict) and isinstance(each.get('id'), str) and isinstance(each.get('name'), str)
+    ]
+    at = next((index for index, each in enumerate(listed) if each['id'] == call['id']), None)
+    if at is None:
+        return []
+    return [
+        _named({**each, 'arguments': each['arguments'] if isinstance(each['arguments'], dict) else {}}, tools)
+        for each in listed[at + 1 :]
+        if (tools.get(each['name']) or {}).get('asks') is True
+    ]
+
+
+def card(frame: Any, tools: dict[str, dict[str, Any]], calls: list[Any] | None = None) -> dict[str, Any] | None:
+    """The card for a waiting request frame that asks to allow a tool call; None for any other request.
+
+    `id` is what the answer names in `answering`; `call` is the call exactly as it runs after a yes. `server` and
+    `source` are null when the called name matches none of the turn's MCP tools; `tool` is then the called name.
+    `also` lists the calls the agent asks about next, named the same way: `calls` are the tool calls of the model
+    output that holds the asked call. The card shows them so one yes can cover them all; each still gets its own
+    question and its own answer."""
+    call = asked_call(frame)
+    if call is None or not isinstance(frame.get('id'), str):
+        return None
+    return {'id': frame['id'], **_named(call, tools), 'also': _later(call, calls, tools)}
+
+
+def waiting_card(
+    status: Any, tools: dict[str, dict[str, Any]], calls: list[Any] | None = None
+) -> dict[str, Any] | None:
     """The card a thread's status asks the user to answer: the first approval request it lists while it waits.
 
     The agent asks about one call at a time (decision 67), so a waiting thread lists at most one."""
     if not isinstance(status, dict) or status.get('state') != WAITING or not isinstance(status.get('pending'), list):
         return None
-    return next((found for frame in status['pending'] if (found := card(frame, tools)) is not None), None)
+    return next((found for frame in status['pending'] if (found := card(frame, tools, calls)) is not None), None)
 
 
 def opening_input(events: list[dict[str, Any]], before: int | None = None) -> dict[str, Any] | None:

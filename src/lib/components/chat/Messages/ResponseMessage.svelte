@@ -1523,7 +1523,8 @@
 						bind:this={buttonsContainerElement}
 						class="flex items-center justify-start overflow-x-auto whitespace-nowrap buttons text-gray-600 dark:text-gray-500 mt-0.5 [&>*]:shrink-0"
 					>
-						{#if message.done || siblings.length > 1}
+						<!-- [Claude] While the agent's question waits the answer is not finished: no copy, rating or regenerate yet. -->
+						{#if (message.done && !isToolQuestion(message?.question)) || siblings.length > 1}
 							{#if siblings.length > 1}
 								<div class="flex self-center min-w-fit" dir="ltr">
 									<button
@@ -1621,7 +1622,7 @@
 								</div>
 							{/if}
 
-							{#if message.done}
+							{#if message.done && !isToolQuestion(message?.question)}
 								{#if !readOnly && ANSWERS_EDITABLE}
 									{#if $user?.role === 'user' ? ($user?.permissions?.chat?.edit ?? true) : true}
 										<Tooltip content={$i18n.t('Edit')} placement="bottom">
