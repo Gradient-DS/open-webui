@@ -1,4 +1,4 @@
-// [Gradient] Chat feature snapshots and user defaults have separate connection scope.
+// [Gradient] A chat's feature snapshot and the user's own choices for new chats.
 import { liveDocumentState } from './toolState';
 
 const featureKeys = {
@@ -65,11 +65,10 @@ export function composerFromFeatures(
 	);
 }
 
-// Connection consent is a per-chat choice, never a new-chat default.
+// The user's choices as a new chat starts with them, external connections included. A chat that was saved
+// without connections keeps none: `composerPreferences` never fills them from its `defaults`.
 export function composerUserDefaults(
 	preferences: Partial<ComposerPreferences> = {}
-): Omit<Partial<ComposerPreferences>, 'selectedToolSourceIds'> {
-	const defaults = { ...preferences };
-	delete defaults.selectedToolSourceIds;
-	return defaults;
+): Partial<ComposerPreferences> {
+	return { ...preferences };
 }

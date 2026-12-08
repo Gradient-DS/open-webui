@@ -104,11 +104,12 @@ it('existing chats inherit user choices only for features the chat has not saved
 	});
 });
 
-it('external connections stay per chat and never become user defaults', () => {
+it('a new chat starts with the external connections last chosen; a saved chat keeps its own', () => {
 	const defaults = composerUserDefaults(chosen);
-	expect(defaults).not.toHaveProperty('selectedToolSourceIds');
-	expect(composerPreferences(defaults).selectedToolSourceIds).toEqual([]);
+	expect(composerPreferences(defaults).selectedToolSourceIds).toEqual(chosen.selectedToolSourceIds);
+	// A chat saved without connections is not given the user's: they are only ever its own.
 	expect(composerPreferences({}, chosen).selectedToolSourceIds).toEqual([]);
+	expect(composerFromFeatures({ tool_source_ids: [] }, defaults).selectedToolSourceIds).toEqual([]);
 	expect(composerFromFeatures(composerFeatures(chosen), defaults).selectedToolSourceIds).toEqual(
 		chosen.selectedToolSourceIds
 	);

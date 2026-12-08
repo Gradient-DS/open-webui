@@ -451,7 +451,7 @@
 		// [Gradient] An assistant chat starts from the assistant's selection, so its choices stay
 		// with the chat and never become the user's own for chats without an assistant.
 		if ($activeAssistantId) return;
-		// [Gradient] Never carry external connections into another chat.
+		// [Gradient] External connections are remembered too: a new chat starts with the ones last chosen.
 		const preferences = composerUserDefaults(snapshot);
 		if (equal($settings.composerTools, preferences)) return;
 		settings.update((value) => ({ ...value, composerTools: preferences }));
