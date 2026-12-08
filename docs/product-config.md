@@ -53,14 +53,12 @@ existing configuration, feature and permission behavior.
 
 The security inventory is `security/product-config-coverage.toml`. The product
 configuration sweep seed in soev-solutions writes and restores model content
-through console authority. Skill-file route seeds require skills and skill files
-to be entitled and enabled in product configuration. No sweep turns those gates
-on by writing OWUI settings.
+through console authority. No sweep turns product gates on by writing OWUI settings.
 
-Skill-file routes have stable OpenAPI declarations. Outside the platform route,
-their matcher preserves the original 404 behavior when `FEATURE_SKILL_FILES` is
-off; on the platform route the live product gates control access. Scoped content
-tokens retain their existing authentication path.
+Standalone skills are retired (assistants replace them): `feature_enabled('skills')`
+is always false, whatever product configuration says, and the skill routes are not
+mounted. The platform retired `feature.skills`, `feature.skill_files` and
+`feature.simple_assistant_builder` too; they are pinned false under `disabled`. Previously issued scoped skill-file tokens are still refused as sessions.
 
 Dictation (`feature.voice` and `permissions.chat.stt`) and read-aloud
 (`feature.read_aloud` and `permissions.chat.tts`) are independent product features.

@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { config } from '$lib/stores';
+import { config, user } from '$lib/stores';
 
 export type Feature =
 	// [Gradient] Match the backend tenant gates used by chat settings.
@@ -29,8 +29,17 @@ export type Feature =
 	| 'input_menu'
 	| 'temporary_chat'
 	| 'builtin_tools'
-	| 'browser_code_execution'
-	| 'simple_assistant_builder';
+	| 'browser_code_execution';
+
+/** [Gradient] Whether this person may switch on the agent's sandbox: the platform offers it (soev-api
+ * `/v1/capabilities` lists `sandbox`), the tenant switched it on and the person has the permission, as for web
+ * search. The platform still decides each turn when it starts it. */
+export function sandboxAvailable(): boolean {
+	return (
+		get(config)?.features?.enable_sandbox === true &&
+		get(user)?.permissions?.features?.sandbox === true
+	);
+}
 
 /**
  * Check if a feature is enabled globally.

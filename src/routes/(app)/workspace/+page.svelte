@@ -18,8 +18,6 @@
 			$user?.permissions?.workspace?.tools
 		) {
 			goto('/workspace/tools', { replaceState: true });
-		} else if (isFeatureEnabled('skills') && $user?.permissions?.workspace?.skills) {
-			goto('/workspace/skills', { replaceState: true });
 		} else {
 			goto('/', { replaceState: true });
 		}

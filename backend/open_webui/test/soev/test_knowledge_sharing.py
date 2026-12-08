@@ -37,6 +37,7 @@ def assistants(world, monkeypatch):
     monkeypatch.setattr(knowledge_sharing, 'AssistantShareGrants', world.assistant_ledger)
     monkeypatch.setattr(assistant_sharing, 'configured', lambda: True)
     monkeypatch.setattr(assistant_sharing.assistant_files, 'narrow', AsyncMock())
+    monkeypatch.setattr(assistant_sharing.assistant_skills, 'sync', AsyncMock())
     monkeypatch.setattr(knowledge_sharing, 'assistants_view', AsyncMock(side_effect=lambda _: world.assistants.copy()))
     return world
 

@@ -1397,10 +1397,12 @@ export interface ModelConfig {
 }
 
 export interface ModelMeta {
+	defaultModelId?: string; // [Gradient] Optional starting LLM for an assistant.
 	toolIds: never[];
 	description?: string;
 	hidden?: boolean;
-	capabilities?: object;
+	capabilities?: Record<string, boolean>;
+	defaultFeatureIds?: string[];
 	profile_image_url?: string;
 }
 

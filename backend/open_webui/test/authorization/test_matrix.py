@@ -41,10 +41,6 @@ MATRIX = [
     ('knowledge', 'update', 'DADADDD', 'DADADDD'),
     ('knowledge', 'delete', 'DADADDD', 'DADADDD'),
     ('knowledge', 'share', 'DADDDDD', 'DADDDDD'),  # Access changes are owner-only; writers edit content.
-    ('skill', 'read', 'DAAADDA', 'DAAADDA'),
-    ('skill', 'update', 'DADADDD', 'DADADDD'),
-    ('skill', 'delete', 'DADADDD', 'DADADDD'),
-    ('skill', 'share', 'DADADDD', 'DADADDD'),
 ]
 
 # Low-level helpers deliberately do not confer ownership/admin privileges unless documented.
@@ -115,7 +111,6 @@ def request_for(kind, action):
         'model': 'models',
         'prompt': 'prompts',
         'tool': 'tools',
-        'skill': 'skills',
     }[kind]
     path = f'/api/v1/{plural}'
     if kind == 'model':
@@ -125,7 +120,7 @@ def request_for(kind, action):
             'delete': ('POST', path + '/model/delete', {'id': 'target'}),
             'share': ('POST', path + '/model/access/update', {'id': 'target', 'access_grants': []}),
         }[action]
-    path += ('/id' if kind in ('prompt', 'tool', 'skill') else '') + '/target'
+    path += ('/id' if kind in ('prompt', 'tool') else '') + '/target'
     body = {
         'chat': {'chat': {'title': 'changed'}},
         'file': {'filename': 'changed.txt'},
@@ -133,7 +128,6 @@ def request_for(kind, action):
         'folder': {'name': 'changed'},
         'prompt': {'command': '/original', 'name': 'changed', 'content': 'changed'},
         'tool': {'id': 'target', 'name': 'changed', 'content': TOOL_CODE, 'meta': {}},
-        'skill': {'id': 'target', 'name': 'changed', 'description': 'changed', 'content': 'changed', 'meta': {}},
         'knowledge': {'name': 'changed', 'description': 'changed'},
     }[kind]
     if action == 'read':

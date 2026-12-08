@@ -77,7 +77,10 @@ def test_retired_settings_cannot_restore_owui_controls_or_credentials():
             & env(container).keys()
         )
     assert config['FEATURE_VOICE'] == 'False'
-    assert config['ENABLE_SKILL_EXECUTION'] == 'False'
+    assert (
+        not {'FEATURE_SKILLS', 'FEATURE_SKILL_FILES', 'ENABLE_SKILL_EXECUTION', 'FEATURE_SIMPLE_ASSISTANT_BUILDER'}
+        & config.keys()
+    )
     assert config['ENABLE_WEB_SEARCH'] == 'true'
     assert config['ENABLE_API_KEYS'] == 'false'
     assert config['RAG_FILE_SNIFF_MODE'] == 'enforce'

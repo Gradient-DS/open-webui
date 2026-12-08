@@ -47,7 +47,21 @@ def test_other_capabilities_use_assistant_then_llm():
         'usage': True,
         'search': False,
         'nested': [1],
+        'workspace': False,
     }
+
+
+@pytest.mark.parametrize('llm', [None, False, True])
+@pytest.mark.parametrize('assistant', [None, False, True])
+@pytest.mark.parametrize(
+    'capability',
+    ['web_search', 'image_generation', 'code_interpreter', 'document_writer', 'live_documents', 'live_mail'],
+)
+def test_switchable_capabilities_follow_the_llm(capability, llm, assistant):
+    """A functionality the assistant leaves off can still be switched on in a chat with it."""
+    llm_caps = {} if llm is None else {capability: llm}
+    assistant_caps = {} if assistant is None else {capability: assistant}
+    assert effective_capabilities(llm_caps, assistant_caps).get(capability) is llm
 
 
 def test_composition_copies_dispatch_fields_and_assistant_metadata():
@@ -75,7 +89,7 @@ def test_composition_copies_dispatch_fields_and_assistant_metadata():
     assert model['assistant_id'] == model['info']['id'] == 'assistant'
     assert model['info']['base_model_id'] is None
     assert 'params' not in model['info']
-    assert model['info']['meta']['capabilities'] == {'vision': False, 'usage': True}
+    assert model['info']['meta']['capabilities'] == {'vision': False, 'workspace': False, 'usage': True}
     assert model['info']['meta']['skillIds'] == ['skill']
     model['pipe']['type'] = 'changed'
     model['info']['meta']['knowledge'][0]['id'] = 'changed'
@@ -98,3 +112,35 @@ def test_params_merge_llm_then_assistant_without_mutation():
     merged.params.custom_params['a'] = 9
     assert (llm.model_dump(), assistant.model_dump()) == before
     assert merged_model_info(None, assistant).params == assistant.params
+
+
+# [Gradient] Use the same assembled LLM capabilities as a plain turn; a catalog override never switches Workspace on.
+@pytest.mark.parametrize('agentic', [None, 'unknown', 'unsupported', 'supported'])
+@pytest.mark.parametrize('llm_workspace', [None, False, True])
+@pytest.mark.parametrize('assistant_workspace', [None, False, True, 'true', 1])
+@pytest.mark.parametrize('switched', [False, True])
+def test_the_workspace_switch_follows_the_llm_of_an_assistant(agentic, llm_workspace, assistant_workspace, switched):
+    from open_webui.soev.model_catalog import apply_catalog, owui_model
+    from open_webui.soev.sandbox_files import switched_on
+
+    states = {'vision': 'supported'} if agentic is None else {'vision': 'supported', 'agentic': agentic}
+    base = owui_model({'id': 'catalog-llm', 'capabilities': states})
+    llm = deepcopy(base)
+    llm['info'] = row('catalog-llm', None, meta={'capabilities': {'workspace': llm_workspace}}).model_dump()
+    apply_catalog([llm], [base])
+    assistant = row(meta={'capabilities': {'workspace': assistant_workspace}})
+    before = deepcopy(llm), assistant.model_dump()
+    model = build_assistant_model(assistant, llm)
+    result = switched_on({'workspace': switched, 'web_search': True}, model['info']['meta']['capabilities'])
+    # The assistant's own choice is a chat's starting state, never a limit.
+    assert result == {'workspace': switched and agentic == 'supported', 'web_search': True}
+    assert (llm, assistant.model_dump()) == before
+
+
+def test_a_catalog_model_without_the_workspace_capability_never_runs_the_sandbox():
+    from open_webui.soev.model_catalog import owui_model
+    from open_webui.soev.sandbox_files import switched_on
+
+    llm = owui_model({'id': 'catalog-only', 'capabilities': {'tools': 'supported'}})
+    model = build_assistant_model(row(meta={'capabilities': {'workspace': True}}), llm)
+    assert switched_on({'workspace': True}, model['info']['meta']['capabilities'])['workspace'] is False

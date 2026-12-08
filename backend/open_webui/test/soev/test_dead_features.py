@@ -65,8 +65,10 @@ def test_retired_routes_are_absent_from_the_actual_app_and_committed_inventory()
     spec = json.loads((Path(__file__).resolve().parents[4] / 'security/openapi.json').read_text())
     committed = {f'{method.upper()} {path}' for path, item in spec['paths'].items() for method in item}
     assert not any(
-        route.split(' ', 1)[1].startswith(('/ollama', '/openai', '/api/v1/tools/', '/api/v1/functions/'))
-        for route in actual
+        route.split(' ', 1)[1].startswith(
+            ('/ollama', '/openai', '/api/v1/tools/', '/api/v1/functions/', '/api/v1/skills')
+        )
+        for route in actual | committed
     )
     assert not actual & RETIRED
     assert not committed & RETIRED
@@ -76,7 +78,6 @@ def test_retired_routes_are_absent_from_the_actual_app_and_committed_inventory()
         'POST /api/v1/automations/create',
         'GET /api/v1/calendars/',
         'POST /api/v1/audio/speech',
-        'GET /api/v1/skills/',
     } <= actual & committed
 
 

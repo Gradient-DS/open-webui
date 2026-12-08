@@ -62,6 +62,8 @@ def test_real_seed_selection_has_no_disabled_dependencies(monkeypatch, mode):
         'platform_thread',
         'platform_thread_versions',
         'platform_thread_read',
+        'thread_object',
+        'assistant_skill',
     } == private
     selected_keys = {p['key'] for p in selected}
     assert selected_keys & private == (private if mode == 'drive' else set())
@@ -80,7 +82,8 @@ def test_platform_thread_seed_reuses_the_admin_owned_meeting(monkeypatch, mode):
         ],
         'field': [p for p in seeds.SURFACE['field'] if p['route'] == 'POST /api/v1/threads/{thread_id}/read'],
     }
-    paths = {path for path in seeds.SPEC['paths'] if path.startswith('/api/v1/threads/')}
+    # The object download also needs an uploaded object: its own seed is tested below.
+    paths = {path for path in seeds.SPEC['paths'] if path.startswith('/api/v1/threads/') and '{object_id}' not in path}
     spec = {'paths': {path: seeds.SPEC['paths'][path] for path in paths}}
     client, admin = Mock(), Mock()
     request = Mock(return_value={'id': 'fictional-meeting-thread'})
@@ -101,6 +104,47 @@ def test_platform_thread_seed_reuses_the_admin_owned_meeting(monkeypatch, mode):
         assert resolved.fields == {
             'POST /api/v1/threads/{thread_id}/read': {'headers': {'Content-Type': 'application/json'}}
         }
+
+
+@pytest.mark.parametrize('mode', ['waive', 'drive'])
+def test_thread_object_seed_uploads_meeting_audio_into_the_owner_meeting(monkeypatch, mode):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', mode)
+    surface = {
+        'parameter': [
+            p for p in seeds.SURFACE['parameter'] if p['key'] in {'meeting', 'platform_thread', 'thread_object'}
+        ],
+        'field': [],
+    }
+    path = '/api/v1/threads/{thread_id}/objects/{object_id}'
+    spec = {'paths': {path: seeds.SPEC['paths'][path]}}
+    client, admin = Mock(), Mock()
+    object_id = 'c' * 32
+    request = Mock(side_effect=[{'id': 'fictional-meeting-thread'}, {'id': object_id}])
+    monkeypatch.setattr(seeds.SeedContext, 'request', request)
+
+    resolved = seeds.resolve_parameters(client, admin=admin, surface=surface, spec=spec)
+
+    assert not resolved.failures and not resolved.blocked
+    if mode == 'waive':
+        request.assert_not_called()
+        assert resolved == {}
+    else:
+        meeting, upload = request.call_args_list
+        assert meeting.args == ('POST', '/api/v1/meetings')
+        assert upload.args == ('POST', '/api/v1/meetings/audio')
+        assert upload.kwargs['actor'] is client and meeting.kwargs['actor'] is client
+        assert upload.kwargs['params']['thread_id'] == 'fictional-meeting-thread'
+        assert upload.kwargs['data'].startswith(b'RIFF')
+        assert resolved == {(path, 'thread_id'): 'fictional-meeting-thread', (path, 'object_id'): object_id}
+
+
+def test_thread_object_seed_refuses_an_upload_that_names_no_object(monkeypatch):
+    monkeypatch.setenv('RUNTIME_SOEV_BACKED', 'drive')
+    ctx = seeds.SeedContext(Mock(), Mock(), seeds.SURFACE)
+    ctx.values['meeting'] = 'fictional-meeting-thread'
+    monkeypatch.setattr(seeds.SeedContext, 'request', Mock(return_value={'id': 'not-an-object'}))
+    with pytest.raises(RuntimeError, match='named no thread object'):
+        seeds.seed_thread_object(ctx, {'key': 'thread_object'})
 
 
 @pytest.mark.parametrize('mode', ['waive', 'drive'])
@@ -361,13 +405,10 @@ def test_retired_product_routes_are_absent_in_both_sweep_modes(monkeypatch, mode
 
 @pytest.mark.parametrize('mode', ['waive', 'drive'])
 def test_file_upload_and_local_media_controls_stay_driven(monkeypatch, mode):
-    from . import crossuser
-
     monkeypatch.setenv('RUNTIME_SOEV_BACKED', mode)
     route = 'POST /api/v1/files/'
     assert route not in seeds.SOEV_BACKED
     assert route in seeds.ordinary_targets()
-    assert route in crossuser.targets()[0]
     for suffix in ('content', 'content/{file_name}'):
         path = '/api/v1/files/{id}/' + suffix
         assert f'GET {path}' in seeds.ordinary_targets()

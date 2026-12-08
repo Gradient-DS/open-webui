@@ -2,9 +2,9 @@
 
 Gradient-DS fork of **Open WebUI** — the soev.ai chat product. SvelteKit 5 + Vite frontend, FastAPI + SQLAlchemy backend, SQLite/PostgreSQL. Supports Ollama and OpenAI-compatible APIs with built-in RAG.
 
-**Fit in the system:** this fork is everything user-facing (chat UI, auth, knowledge bases, admin, GDPR/compliance) plus the proxy seam to the agents-api built in `soev-solutions`; `soev-gitops` deploys one tenant per customer from this repo's chart. Company context, cross-repo architecture, and the decision log live in the sibling `soev-docs` repo (`../soev-docs`, or `$SOEV_DOCS_PATH`, or `~/gradient/soev-docs`) — start at `architecture/repo-map.md`.
+**Fit in the system:** this fork is everything user-facing (chat UI, auth, knowledge bases, admin, GDPR/compliance) plus the proxy seam to the agents-api built in `soev-solutions`; `soev-gitops` deploys one tenant per customer from this repo's chart. Company context and cross-repo architecture live in the wiki pages in the sibling `soev-wiki-docs` repo (`../soev-wiki-docs` or `$SOEV_WIKI_DOCS`) — start at `docs/internal/platform/index.md`.
 
-Claude scratch (specs, plans, reviews, handoffs) lives in git-ignored `thoughts/<kind>/`; personal commands and agents never go in git. Conventions: `soev-docs/claude-code.md`. Repo decision log: `docs/decisions.md`.
+Claude scratch (specs, plans, reviews, handoffs) lives in git-ignored `thoughts/<kind>/`; personal commands and agents never go in git. Conventions: `soev-wiki-docs/docs/internal/guidelines/engineering/agent-instructions.md`. Repo decision log: `docs/decisions.md`.
 
 ## Commands
 
@@ -33,9 +33,9 @@ Best hot-reload: backend (`open-webui dev`, port 8080) and frontend (`npm run de
 
 ### Local secrets
 
-Running Open WebUI inside a soev stack (`soev-docs/architecture/local-development.md`, profile `owui-src`) is the
+Running Open WebUI inside a soev stack (`soev-wiki-docs/docs/internal/guidelines/engineering/local-development.md`, profile `owui-src`) is the
 preferred way and already takes its secrets from 1Password. For the standalone commands above, secrets come from
-1Password too ([rule](https://github.com/Gradient-DS/soev-docs/blob/main/local-secrets.md)): `secrets.env` holds
+1Password too ([rule](https://github.com/Gradient-DS/soev-wiki-docs/blob/main/docs/internal/guidelines/engineering/local-secrets.md)): `secrets.env` holds
 `op://` references only (item `soev-dev-stack`, vault `soev-development`) and `.env` holds non-secret settings only.
 Start the backend through the wrapper, which runs `op run` for that one process:
 
@@ -59,7 +59,7 @@ Set `down_revision` to the current head. `alembic heads` needs a live DB connect
 
 ## Running against a soev stack
 
-To develop this fork against the soev platform, run it from your checkout (commands above) and point it at a running local stack's soev-api, `http://api.<slug>.soev.localhost`: set `AGENT_API_ENABLED=true` plus the `SOEV_API_*` variables in [docs/agent-api-deployment.md](docs/agent-api-deployment.md). Starting a stack, its naming and where its credentials come from: `soev-docs/architecture/local-development.md`.
+To develop this fork against the soev platform, run it from your checkout (commands above) and point it at a running local stack's soev-api, `http://api.<slug>.soev.localhost`: set `AGENT_API_ENABLED=true` plus the `SOEV_API_*` variables in [docs/agent-api-deployment.md](docs/agent-api-deployment.md). Starting a stack, its naming and where its credentials come from: `soev-wiki-docs/docs/internal/guidelines/engineering/local-development.md`.
 
 ## Architecture
 
@@ -103,10 +103,11 @@ behaviour. Never exempt a route or loosen an assertion to make a count match. Us
 
 The product no longer offers local credential login/MFA, OWUI RAG/web loaders,
 inference proxies, custom tools/functions/tool servers, local retention workers,
-image generation controls, channels, user webhooks or browser code execution. Upstream source
+image generation controls, channels, user webhooks, browser code execution or standalone skills
+(assistants replace them). Upstream source
 remains behind the fork's mount/UI boundaries; do not restore a route or control
 merely because its implementation remains. Platform search, cloud connections,
-voice, scheduled automations/calendar, skills and workspace/sandboxes stay.
+voice, scheduled automations/calendar, assistants and workspace/sandboxes stay.
 Jupyter execution and the code editor's Python formatter stay independent of the
 retired browser interpreter. Exact route removals, retained config dependencies
 and validation are in [docs/dead-features-removal.md](docs/dead-features-removal.md).
@@ -303,6 +304,16 @@ loading a chat or changing models never overwrites explicit preferences. Feature
 control request availability without rewriting saved choices; unavailable selected
 features remain disabled in the + menu. Tool/skill/filter selections use the same snapshot.
 
+An assistant sets the starting state of every new chat with it (`setDefaults` in `Chat.svelte`): the
+functionalities in its `defaultFeatureIds` and its tools and default filters are on, everything else off,
+whatever the user's own `ui.composerTools` says. Picking or removing an assistant before the first message sets the
+state again. After that the user switches anything as usual; choices made with an assistant active are stored on the
+chat only and never written to `ui.composerTools`.
+
+An assistant that uses tools (a tool functionality in `defaultFeatureIds`, `toolIds` or knowledge) runs only on a
+model that can call them (`pickableLLMs` in `utils/assistants.ts`): the picker leaves out catalog models whose
+`meta.soev.capabilities.tools` is `unsupported`, and a selected one makes way for the default model that can.
+
 Mail shares ui.composerTools/chat.features persistence with every composer feature,
 including the initial message. Search statuses retain structured order/from/to/cc
 options for English/Dutch rendering, including zero-result searches.
@@ -355,6 +366,16 @@ authenticated request. A turn sends them as
 `attachments`, read as the user; one not there yet is skipped as processing and records pending work only on its
 owner's turn, a deleted one is
 noticed as the assistant's. Cutover tooling imports existing files into that same collection.
+An assistant's skill folder is a second, store-only collection, `owui-assistant-skills-<model id>` (`chunking:
+none`, `soev/assistant_skills.py`, the one module that calls the platform for it): one document per file, placed by
+its `path` and `filename`, with an opaque source id derived from that relative path (the platform takes no `/` in a
+source id); no bytes in OWUI. `assistant_files.py` creates, shares, narrows and deletes it with the assistant
+(`SKILLS`; chunking tells it from an assistant called `skills-x`'s files). SKILL.md is generated from the assistant on
+each owner or writer save, from the same values a turn sends; soev.json exists only in exports. `/models/id/{id}/
+skill-files` (PUT multipart) and `/models/id/{id}/skill` are owner-written, reader-read relays. A turn with the
+sandbox on sends the folder as `input.skills: [{key, name, description}]` when the user can read it; refusals
+`chat:skills`, `skills:chunking` and `knowledge:chunking_none` are in `_REFUSALS`. Store-only collections are hidden
+from KB lists.
 
 Sharing a folder shares its knowledge (`soev/folder_sharing.py`): everyone a folder (or a same-owner ancestor) is
 shared with gets a read grant on the local knowledge bases and notes in it that the folder owner owns, through

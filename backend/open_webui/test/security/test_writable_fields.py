@@ -10,7 +10,7 @@ from openapi_surface import query_parameters, writable_string_fields
 
 REPO = Path(__file__).resolve().parents[4]
 WAIVERS = REPO / 'security/derivation-coverage.toml'
-# The product exposes 303 five-method operations and 306 across all HTTP methods.
+# The product exposes 293 five-method operations and 296 across all HTTP methods.
 # Derive all methods; GET/HEAD/OPTIONS bodies are deliberately excluded from string writes.
 FIVE_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
 OPENAPI_METHODS = FIVE_METHODS | {'head', 'options', 'trace'}
@@ -31,8 +31,8 @@ def surface():
 def test_operation_scope(surface):
     operations, _, _ = surface
     five_method_routes = [route for route in operations if route.split(' ', 1)[0].lower() in FIVE_METHODS]
-    assert (len(five_method_routes), len(operations)) == (303, 306), (
-        f'Expected 303 five-method operations / 306 total including HEAD and OPTIONS; '
+    assert (len(five_method_routes), len(operations)) == (293, 296), (
+        f'Expected 293 five-method operations / 296 total including HEAD and OPTIONS; '
         f'measured {len(five_method_routes)} / {len(operations)}.'
     )
 
@@ -65,12 +65,37 @@ def test_conversation_read_has_no_client_selected_user_or_timestamp(surface):
     assert operations[route]['security'] == [{'HTTPBearer': []}]
 
 
+def test_thread_object_download_names_only_the_download_name(surface):
+    """The caller picks the thread and object to read (soev-api decides whether they may) and a display name;
+    nothing else, and no body."""
+    operations, fields, queries = surface
+    route = 'GET /api/v1/threads/{thread_id}/objects/{object_id}'
+    assert 'requestBody' not in operations[route] and not fields.get(route)
+    assert queries[route] == ['name']
+    assert [(p['in'], p['name']) for p in operations[route]['parameters']] == [
+        ('path', 'thread_id'),
+        ('path', 'object_id'),
+        ('query', 'name'),
+    ]
+    assert operations[route]['security'] == [{'HTTPBearer': []}]
+
+
+def test_assistant_skill_folder_routes_carry_only_their_path(surface):
+    operations, fields, queries = surface
+    put = operations['PUT /api/v1/models/id/{id}/skill-files']
+    assert list(put['requestBody']['content']) == ['multipart/form-data']
+    assert not fields.get('PUT /api/v1/models/id/{id}/skill-files')
+    assert queries['DELETE /api/v1/models/id/{id}/skill-files'] == ['path']
+    for route in ('GET /api/v1/models/id/{id}/skill-files', 'GET /api/v1/models/id/{id}/skill'):
+        assert 'requestBody' not in operations[route] and not queries.get(route)
+
+
 def test_derived_counts(surface):
     operations, fields, queries = surface
     body_counts = (sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values())))
     query_counts = (sum(bool(names) for names in queries.values()), sum(map(len, queries.values())))
-    assert body_counts == (95, 937), (
-        f'Expected 95 routes / 937 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
+    assert body_counts == (88, 915), (
+        f'Expected 88 routes / 915 writable string fields; measured {body_counts[0]} / {body_counts[1]}.'
     )
     # TaskTurnRequest validates language; message_id only feeds the retry hash.
     for task in ('auto', 'emoji', 'follow_up', 'moa', 'queries', 'tags', 'title'):
@@ -84,22 +109,23 @@ def test_derived_counts(surface):
         'threads[].thread_id',
         'threads[].versions[]',
     ]
-    assert query_counts == (36, 78), (
-        f'Expected 36 routes / 78 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
+    assert query_counts == (35, 75), (
+        f'Expected 35 routes / 75 string query parameters; measured {query_counts[0]} / {query_counts[1]}.'
     )
 
 
 def test_derivation_cannot_silently_collapse(surface):
     _, fields, queries = surface
     # Initial committed surface: 139 body routes / 1846 fields, with floor margins 10 / 231.
-    # Product retirement removed exactly 43 body routes / 902 fields; retain those margins.
+    # Product retirement removed exactly 43 body routes / 902 fields, standalone skills another
+    # 7 / 22; retain those margins.
     routes, strings = sum(bool(paths) for paths in fields.values()), sum(map(len, fields.values()))
-    assert routes >= 139 - 43 - 10 and strings >= 1846 - 902 - 231, (
+    assert routes >= 139 - 43 - 7 - 10 and strings >= 1846 - 902 - 22 - 231, (
         f'Derivation collapsed: {routes} routes / {strings} writable string fields'
     )
-    # Query retirement: 1 routes / 1 fields; original margins remain 9 / 10.
+    # Query retirement: 1 routes / 1 fields, standalone skills 3 / 6; original margins remain 9 / 10.
     routes, strings = sum(bool(names) for names in queries.values()), sum(map(len, queries.values()))
-    assert routes >= 36 - 1 - 9 and strings >= 78 - 1 - 10, (
+    assert routes >= 36 - 1 - 3 - 9 and strings >= 78 - 1 - 6 - 10, (
         f'Query derivation collapsed: {routes} routes / {strings} string query parameters'
     )
 
@@ -108,8 +134,8 @@ def test_blind_body_counts(surface):
     operations, fields, _ = surface
     blind = {route: op for route, op in operations.items() if 'requestBody' in op and not fields.get(route)}
     media = Counter(kind for op in blind.values() for kind in op['requestBody'].get('content', {}))
-    assert len(blind) == 7 and media == {'multipart/form-data': 2, 'application/json': 5}, (
-        f'Expected 7 blind body operations (5 JSON writes; 2 multipart); measured {len(blind)}: {dict(media)}.'
+    assert len(blind) == 8 and media == {'multipart/form-data': 3, 'application/json': 5}, (
+        f'Expected 8 blind body operations (5 JSON writes; 3 multipart); measured {len(blind)}: {dict(media)}.'
     )
     read_bodies = {route for route in blind if route.split(' ', 1)[0] in {'GET', 'HEAD', 'OPTIONS'}}
     assert read_bodies == set(), (
@@ -131,7 +157,7 @@ def test_blind_bodies_are_exactly_the_reasoned_waivers(surface):
         waived.add(route)
     missing, stale = blind - waived, waived - blind
     lines = [
-        f'Expected exact waivers for 7 blind operations (5 JSON writes + 2 multipart); measured {len(blind)} blind.'
+        f'Expected exact waivers for 8 blind operations (5 JSON writes + 3 multipart); measured {len(blind)} blind.'
     ]
     lines.append('Blind operations without waivers:')
     for route in sorted(missing):
@@ -222,9 +248,8 @@ def test_shared_mailbox_surface_keeps_all_methods_and_the_address_field(surface)
 def test_file_upload_metadata_authority_is_explicit(surface):
     operations, _, _ = surface
     description = operations['POST /api/v1/files/']['description']
-    assert all(
-        field in description for field in ('metadata.skill_id', 'metadata.skill_path', 'write authority', 'atomic')
-    )
+    assert 'Documents relay directly to the platform' in description
+    assert 'skill' not in description
     for route in ('GET /api/v1/files/{id}/content', 'GET /api/v1/files/{id}/content/{file_name}'):
         assert 'description' in operations[route]
 

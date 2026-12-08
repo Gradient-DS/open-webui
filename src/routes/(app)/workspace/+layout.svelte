@@ -7,7 +7,7 @@
 	import { page } from '$app/stores';
 	// [Gradient] Tenant feature gates also apply to administrators.
 	import { isFeatureEnabled } from '$lib/utils/features';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Sidebar from '$lib/components/icons/Sidebar.svelte';
 
@@ -21,8 +21,9 @@
 		workspaceActions.set([]);
 	}
 
-	onMount(() => {
-		void loadSourcePolicy(localStorage.token);
+	// [Gradient] Recheck reused layouts so disabled skill URLs cannot render after a redirect.
+	const checkAccess = () => {
+		loaded = false;
 		// Feature flag checks apply to ALL users including admins
 		if ($page.url.pathname.includes('/models') && !isFeatureEnabled('models')) {
 			goto('/');
@@ -42,7 +43,7 @@
 		}
 
 		if ($page.url.pathname.includes('/skills') && !isFeatureEnabled('skills')) {
-			goto('/');
+			goto('/workspace', { replaceState: true });
 			return;
 		}
 
@@ -71,7 +72,15 @@
 		}
 
 		loaded = true;
+	};
+
+	// After a page load this layout mounts once the app layout is ready, when the first
+	// navigation is already over: afterNavigate alone would leave the page empty.
+	onMount(() => {
+		void loadSourcePolicy(localStorage.token);
+		checkAccess();
 	});
+	afterNavigate(checkAccess);
 </script>
 
 <svelte:head>

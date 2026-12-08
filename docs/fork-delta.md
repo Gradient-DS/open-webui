@@ -6,7 +6,7 @@ was never attempted. What is captured here is (a) the major standing divergences
 that a reader must know before touching this repo, and (b) the NEO-era changes on
 `merge/neo-to-dev`. The file grows opportunistically — when you touch a divergence
 that has no entry, add one; when you change a gate, fix the entry. Per the
-Gradient doc strategy (soev-docs repo, `doc-strategy.md`), this is the OWUI
+Gradient doc strategy (soev-wiki-docs repo, `docs/internal/guidelines/engineering/repo-docs.md`), this is the OWUI
 fork's special-case doc: every divergence from upstream + why.
 
 **Convention.** Gradient code is marked `[Gradient]` in comments throughout the
@@ -291,15 +291,9 @@ the workspace list's `pinModelHandler`. Why: upstream's only pin surface is the
 model selector, which lists no assistants — without this there is no way to
 pin an assistant from the simple editor.
 
-Files: `src/lib/components/workspace/Models/SimpleModelEditor.svelte` (~65–81,
-~320–330). Commit `1f61ab3b0`. Visible only where the simple builder is used,
-which is gated by `FEATURE_SIMPLE_ASSISTANT_BUILDER`
-(`backend/open_webui/config.py:2894`, default `False`; Helm
-`featureSimpleAssistantBuilder`). Note the flag is **off by default**: although
-`isFeatureEnabled()` treats an *absent* key as enabled, `main.py` always emits
-`feature_simple_assistant_builder` in the authenticated config, so the absent-key
-default never applies to this feature. The editor additionally yields to the
-advanced editor when `?advanced` is present in the URL.
+Files: `src/lib/components/workspace/Models/SimpleModelEditor.svelte` (sidebar pin handler). Commit `1f61ab3b0`. The simple editor is the only
+workspace assistant editor; admin Settings > Models retains the full model editor
+for base-model rows.
 
 ## Model profiles, hosting, and pinning
 
@@ -440,6 +434,17 @@ redirects to `/`. No sharing UI: transcripts stay private, users share by
 downloading Markdown, .docx (built in the browser with jszip) or PDF (browser
 print via `utils/documentPrint.ts`).
 
+The start form asks the spoken language: detect automatically, Nederlands or
+English (`AUTO_LANGUAGE` and `MEETING_LANGUAGES` in `meeting.ts`), and sends it
+with `start` (`auto`, `nl` or `en`). It preselects `MEETING_DEFAULT_LANGUAGE`
+(`config.py`, default `auto`; Helm `meetingDefaultLanguage`; `/api/config`
+`meeting_default_language`); the UI language plays no part, so a UI in any
+language never sends its own code. With `auto` the transcription model detects
+the language of each recording it gets, and the meeting keeps no language of
+its own. A start the agent refuses for its language (soev-api constraint
+`chat:language_unsupported`, which the router passes on) shows a translated
+message.
+
 `backend/open_webui/routers/meetings.py` (mounted at `/api/v1/meetings` in
 `main.py`, since no fork router has a matching prefix) only forwards as the
 caller via `identity.build_client()`: audio bytes (64 MiB cap, held in memory,
@@ -448,6 +453,21 @@ never written to disk) to `POST /v1/audio`, inputs to the thread routes, and
 event payload. Inputs return once soev-api accepts them; the turn runs on and the
 page polls. Every route refuses with 403 when the flag is off (admins too) and 503
 without `SOEV_API_URL`.
+
+A recording larger than one upload goes up in pieces (`pieces.ts`, 32 MiB each):
+the first as a file of its own, every later one with `?continues=<id of the
+first>` next to the meeting's `thread_id`, which the router passes on to
+soev-api `POST /v1/audio`. `finish` lists the pieces in order and the
+meeting agent joins them before transcription, so the speech model gets the one
+recording and speakers stay the same throughout. A recording resumed after an
+interruption is still a recording of its own, with its own speaker numbers.
+
+One recording runs for at most `MEETING_MAX_MINUTES` (`config.py`, default
+`120`; Helm `meetingMaxMinutes`; `/api/config` `meeting_max_minutes`). The
+recorder warns five minutes before (`limitState` in `recorder.ts`) and at the
+limit stops as the stop button does: the recording is sent and transcribed.
+Set it within what the tenant's transcription model takes in one call: at the
+recorder's 96 kbit/s, 120 minutes are about 86 MB.
 
 Frontend, all fork-owned: `src/routes/(app)/meetings/`,
 `src/lib/components/meetings/` (consent and source choice, recorder, view, list,
@@ -486,12 +506,113 @@ item and tab), `FileItem.svelte` (chip icon and label), `Chat.svelte` (the two
 attachment type lists). "Chat over deze vergadering" uses the existing new-chat
 draft hand-off (`sessionStorage['chat-input']`, restored by `Chat.svelte`).
 
+## Model output never fetches from other hosts on its own
+
+A prompt-injected answer can put chat content into a URL; rendering that URL as an image, video or embed sends it
+to its host with no click. Upstream renders external markdown images, `<video>`/`<audio>` sources and arbitrary
+`<iframe src>` embeds in every answer. The fork holds them:
+
+- Markdown images (`common/Image.svelte` with `allowExternal`, used by `MarkdownInlineTokens`) from another host
+  show a "Load image from {{host}}" button; the click loads it. Our own paths, our origin and `data:` load as
+  before. `safeImageUrl.isSafeImageUrl` no longer takes `//host`, `/\host` or paths with tabs/newlines for own
+  paths (browsers read those as another host), and `WEBUI_BASE_URL` must be followed by `/`.
+- `HTMLToken.svelte`: external `<video>`, `<audio>` and generic `<iframe>` sources wait for a click the same way.
+  The YouTube embed (fixed host, 11-character id) is unchanged. Raw HTML tables and Mermaid SVG (`sanitizeSvg`)
+  go through `utils/remoteLoads.withoutRemoteLoads`: remote images become their alt text, remote `src`/`href`/
+  `poster`/`background`, `srcset` and `ping` go, and CSS `url()`, `@import` and `image-set()` to other hosts are
+  removed (escaped CSS that would hide one is dropped whole). Links stay: they go nowhere without a click.
+- No switch: upstream has none for markdown images. The path is shared with user messages rendered as markdown,
+  which get the same click.
+- Not changed: web-search and citation favicons go to `www.google.com/s2/favicons` with the cited domain (Google,
+  not the attacker); Artifacts (off by default, `detectArtifacts`) and file HTML previews use upstream's
+  `IFRAME_CSP`; the `<file type="html">` embed is an upstream same-origin file page.
+
+Parent-page CSP: `CONTENT_SECURITY_POLICY` (`utils/security_headers.py`, applied to every HTTP response) is
+empty by default and stays a tenant choice. A tenant that wants the browser to enforce this too can set
+`img-src 'self' data: blob: https://www.gravatar.com https://www.google.com https://*.gstatic.com; media-src 'self' data: blob:`
+(external images then stay blocked even after the click). Do not add `script-src`, `connect-src` or
+`frame-src` without testing the tenant: srcdoc frames (Artifacts, delivered pages) inherit the page's policy and
+need inline scripts, and sign-in, the OneDrive picker and the agent stream need their own hosts.
+
+## Workspace: the agent's sandbox, delivered files and HTML pages
+
+Whether the sandbox is offered is the platform's decision, as for web search: `/api/config` sets
+`features.enable_sandbox` when soev-api's `/v1/capabilities` lists `sandbox` (`soev/capabilities.py`), and each
+person's use is decided by soev-api when it mints the turn (`sandbox:use`). There is no tenant switch, feature flag
+or user permission in Open WebUI. The composer's Workspace switch (feature id `workspace`, stored with the chat in
+`features.workspace`) shows for models and assistants with the `workspace` capability; `main.py` keeps it only for
+such a model, and `utils/agent_v2.py` sends `tools.workspace_task` (`auto` or `off`) only while the platform offers a
+sandbox, so an agent without one never sees the tool.
+
+Delivered files (`soev/sandbox_files.py`, the one place that knows the agent's `sandbox-file` element) are objects of
+the turn's thread in soev-acl. A message keeps a reference (`type: 'workspace'`, `thread_id`, `object_id`, page
+`pages` object ids), sent live and rebuilt on a reload from the thread's events (`soev/chat_presentation.py`). The
+browser reads them through `GET /api/v1/threads/{thread_id}/objects/{object_id}?name=` (`soev/thread_objects.py`),
+which relays soev-api's download as the signed-in user: soev-api serves the thread's owner only, so admins and shared
+readers get the concealed 404. Delivered file names lose control, format (bidi override, zero-width) and
+line-separator characters and path separators, in the backend reference (`sandbox_files.shown_name`) and in the UI
+and download name (`deliveredFile.deliveredFileName`).
+
+A delivered HTML page (`DeliveredHtmlFrame.svelte`, `utils/deliveredHtml.ts`) is hostile by assumption:
+
+| Defence | Chromium | Firefox | Safari |
+|---|---|---|---|
+| `sandbox` without `allow-same-origin`, forms, popups, modals, downloads, top navigation | enforced (spec; opaque origin verified) | enforced (spec) | enforced (spec) |
+| Meta CSP in the srcdoc: `default-src 'none'`, `connect-src`/`frame-src`/`child-src`/`worker-src`/`object-src`/`form-action`/`base-uri 'none'` | enforced (verified: no fetch, no nested frame) | enforced (spec) | enforced (spec) |
+| `webrtc 'block'` | not implemented, ignored | not implemented | not implemented |
+| `csp` attribute (refuses a navigated-to page that does not accept the policy) | enforced, but the request is still sent | ignored | ignored |
+| Scripts only after "Run interactive page", once per file per app load; a page without scripts renders static | all | all | all |
+| Static removal of link targets (all, or all but `#…` when running), `<base>`, frames, refresh/policy metas, prefetch/preconnect links; `no-referrer`; `x-dns-prefetch-control: off` | all | all (DNS prefetch control: reasoned) | all (reasoned) |
+| Guard script (first script, removes itself): link clicks never follow (in-page links scroll instead: an `about:srcdoc#x` link is a new document), submits stopped, `window.open` nulled, `RTC*` constructors deleted, frame `contentWindow`/`contentDocument` null, added frames/prefetch links removed | verified | reasoned | reasoned |
+| Panel blanks on the guard's `beforeunload`/`pagehide` message or on a second frame load, and says the page tried to leave | verified (message arrives before the new page commits; a navigation during parsing also reports `beforeunload`) | reasoned | reasoned |
+
+What remains: no browser can stop a frame navigating itself (`location = …`; CSP `navigate-to` never shipped,
+the Navigation API's `navigate` event does not fire in opaque-origin documents: verified in Chromium). A running
+page can therefore send one request carrying data in its URL; the panel then blanks and tells the user. In
+Chromium a nested `about:blank` frame is cross-origin to the page (verified), so it hands out no fresh WebRTC; in
+Firefox and Safari it may be same-origin and reachable through `window[0]` before the guard's observer removes
+it, so WebRTC (STUN to an attacker host) may remain there for a running page. A page that never runs scripts can
+neither navigate nor reach the network.
 ## Local secrets from 1Password
 
 Standalone local development (`open-webui dev`, the repo's docker compose) takes
 its secrets from `op://` references in the tracked `secrets.env`, resolved by
 `op run` through `scripts/op-run`; `.env` holds non-secret settings only. Rule:
-soev-docs `local-secrets.md`. `docker-compose.secrets.yaml` is an opt-in overlay
+soev-wiki-docs `docs/internal/guidelines/engineering/local-secrets.md`. `docker-compose.secrets.yaml` is an opt-in overlay
 that passes those variables into the container. `.env.example` gains a header
 comment only. No runtime code changes: `env.py` already loads `.env` without
 override, so `op run`'s variables win.
+
+## Assistants replace standalone skills
+
+Assistants use `workspace/Models/SimpleModelEditor.svelte` without advanced settings.
+Each assistant may choose a default model (`meta.defaultModelId`), applied only when a
+new chat starts with it or it is activated in an empty chat; a model in the URL, a
+loaded chat or the user's own pick wins (`assistantDefaultModelBlocked`).
+
+The standalone skill model, router, Svelte screens, middleware and builtin tool are
+upstream code. They remain for upstream merges, unreachable through the permanent
+`'skills': False` definition in `backend/open_webui/utils/features.py` (also refused
+by `feature_enabled`, so product configuration cannot turn it back on). Its value
+also feeds authenticated frontend config. The router is not mounted, existing
+workspace links/menu/selector gates hide it, skill URLs redirect to `/workspace`,
+and middleware and builtin tools use the same definition. Chat requests do not
+send standalone skill ids. There is no deployment switch.
+
+The fork's standalone skill files model/router, upload retention
+(`soev/skill_uploads.py`, `soev/skill_storage.py`), tree editor, bundle
+import/export, agent selection and feature settings are deleted. The earlier scoped
+skill-file JWT refusal remains in session authentication so previously issued
+tokens cannot become ordinary sessions. The skill routes are listed as retired in
+`security/attack-surface.toml`.
+
+Migration `b7e19d4a6c82` deletes standalone skills and their grants, removes
+`meta.skillIds` from every model and drops `skill_file`. The upstream `skill`
+table remains empty. Downgrade recreates only the empty junction structure. The
+File rows and stored bytes behind former skill files are left alone: they stay
+their uploader's files.
+
+Assistant skill folders (files on the assistant, `.skill` import/export, sending
+the folder to the workspace sandbox) arrive with the workspace port: on this line
+a plain upload relays documents to the platform, so those files need their own
+retention path first.

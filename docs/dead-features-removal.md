@@ -1,9 +1,9 @@
 # Dead-feature removal — owui-dead-features-fix1
 
 The product owner's explicit exceptions override the read-only platform registry:
-voice/audio, scheduled automations/calendar, skills, workspace/sandboxes,
+voice/audio, scheduled automations/calendar, workspace/sandboxes,
 transcription, notes, memories, folders, API keys, task switches and arena
-remain. User webhooks are retired everywhere. Browser execution is removed
+remain. User webhooks and standalone skills are retired everywhere. Browser execution is removed
 despite its live registry classification.
 Upstream implementations stay in place; `soev/product_surface.py` makes filtered
 copies at the fork's mount boundary, preserving source routers and dependencies.
@@ -655,3 +655,14 @@ failures as HEAD, zero new failures. All locale JSON parses successfully.
 The live full-stack sweep, browser interactions, real administrator webhook
 receivers and platform-forwarded delivery were not exercised. Verification was
 offline; no Docker stack was started.
+
+## Standalone skill settings — platform retirement
+
+Assistants replace standalone skills; migration `b7e19d4a6c82` removed their data
+and the fork's skill-file code. The platform then retired `feature.skills`,
+`feature.skill_files` and `feature.simple_assistant_builder`: the schema copy
+moves them from `features`/`settings` to `disabled`, pinned false as the platform
+pins them, and the fictional product fixture drops them. The unmounted upstream
+skills router keeps its `require_platform_feature('feature.skills')` gate, which
+now reads the pinned value, as the tools router does for `feature.tools`.
+`feature_enabled('skills')` stays false regardless. No route or control returns.

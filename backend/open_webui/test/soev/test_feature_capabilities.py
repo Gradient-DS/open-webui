@@ -26,6 +26,18 @@ async def test_live_tool_admission(monkeypatch, platform_capabilities, feature, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('present', [False, True])
+async def test_sandbox_offer_follows_the_platform_capability(monkeypatch, platform_capabilities, present):
+    monkeypatch.setattr(config, 'SOEV_API_URL', 'https://soev.invalid')
+    monkeypatch.setattr(env, 'AGENT_API_ENABLED', True)
+    if present:
+        platform_capabilities.add(capabilities.SANDBOX)
+    assert await agent_v2._sandbox_offered() is present
+    monkeypatch.setattr(env, 'AGENT_API_ENABLED', False)
+    assert not await agent_v2._sandbox_offered()
+
+
+@pytest.mark.asyncio
 async def test_images_refused_without_platform_calls(monkeypatch, platform_capabilities):
     monkeypatch.setattr(config, 'SOEV_API_URL', 'https://soev.invalid')
     platform_capabilities.discard('images')
@@ -53,6 +65,8 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     monkeypatch.setattr(env, 'AGENT_API_ENABLED', True)
     monkeypatch.setattr(main, 'AGENT_API_ENABLED', True)
     chat_http.product_config['values']['feature.meetings'] = enabled
+    monkeypatch.setattr(main, 'MEETING_DEFAULT_LANGUAGE', 'en')
+    monkeypatch.setattr(main, 'MEETING_MAX_MINUTES', 90)
     monkeypatch.setattr(main, 'decode_token', lambda token: {'id': 'alice'})
     monkeypatch.setattr(main, 'is_valid_token', AsyncMock(return_value=True))
     alice = SimpleNamespace(id='alice', role='user', person_id='platform:user:00000000-0000-4000-8000-0000000000a1')
@@ -61,11 +75,13 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     saved = {
         'live_mail.enable': enabled,
         'live_documents.enable': enabled,
+        'sandbox.enable': enabled,
         'onedrive.enable': True,
         'onedrive.enable_business': enabled,
         'onedrive.enable_personal': enabled,
     }
     monkeypatch.setattr(main.Config, 'get_many', AsyncMock(return_value=saved))
+    platform_capabilities.add(capabilities.SANDBOX)
     if not present:
         platform_capabilities.clear()
     request = Request(
@@ -77,10 +93,18 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
         }
     )
     result = await main.get_app_config(request)
-    for flag in ['enable_live_mail', 'enable_live_documents', 'feature_meetings', 'enable_onedrive_business']:
+    for flag in [
+        'enable_live_mail',
+        'enable_live_documents',
+        'enable_sandbox',
+        'feature_meetings',
+        'enable_onedrive_business',
+    ]:
         assert bool(result['features'][flag]) is (present and enabled)
     assert bool(result['features']['enable_onedrive_integration']) is present
     assert result['features']['feature_agent_api_enabled'] is True
+    assert result['features']['meeting_default_language'] == 'en'
+    assert result['features']['meeting_max_minutes'] == 90
     assert result['default_models'] == 'tutorial'
     assert saved['live_documents.enable'] is enabled
 

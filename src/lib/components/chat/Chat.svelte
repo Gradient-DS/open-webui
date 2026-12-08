@@ -30,7 +30,8 @@
 	import { extractDocumentsFromMessage } from '$lib/utils/agentDocument';
 	import { v4 as uuidv4 } from 'uuid';
 	import { toast } from 'svelte-sonner';
-	import { hasFeatureAccess } from '$lib/utils/features';
+	import { hasFeatureAccess, isFeatureEnabled, sandboxAvailable } from '$lib/utils/features';
+	import { deliveredFileName, isDeliveredFile } from '$lib/utils/deliveredFile';
 
 	import { getContext, onDestroy, onMount, setContext, tick } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -65,8 +66,9 @@
 		artifactContents,
 		showDocument,
 		documentContents,
+		openDocumentTabSignal,
+		requestedWorkspaceFile,
 		tools,
-		skills,
 		toolServers,
 		terminalServers,
 		functions,
@@ -82,13 +84,15 @@
 	// [Gradient] Keep assistant composition and selection migration outside the chat lifecycle.
 	import {
 		effectiveModels as models,
+		activeAssistant,
 		activeAssistantId,
+		assistantDefaultModelBlocked,
 		reconcileAssistantSelection,
 		reconcileFolderSelection,
 		llmSelection
 	} from '$lib/stores/assistant';
 	import { selectAssistant } from '$lib/utils/assistantSelection';
-	import { isLLM } from '$lib/utils/assistants';
+	import { assistantDefaultLLMId, isLLM, pickableLLMs, urlChoosesLLM } from '$lib/utils/assistants';
 	import {
 		refreshChatList,
 		refreshFolderChatLists,
@@ -149,7 +153,6 @@
 		getTaskIdsByChatId
 	} from '$lib/apis';
 	import { getTools } from '$lib/apis/tools';
-	import { getSkills } from '$lib/apis/skills';
 	import { uploadFile } from '$lib/apis/files';
 	import { createOpenAITextStream } from '$lib/apis/streaming';
 	import { getFunctions } from '$lib/apis/functions';
@@ -252,7 +255,9 @@
 
 	// [Gradient] Automatic LLM fallbacks must not inherit assistant visibility metadata.
 	const getAvailableModelIds = () =>
-		$rawModels.filter((m) => isLLM(m) && !(m?.info?.meta?.hidden ?? false)).map((m) => m.id);
+		pickableLLMs($rawModels, $activeAssistant)
+			.filter((m) => !(m?.info?.meta?.hidden ?? false))
+			.map((m) => m.id);
 	const getDefaultModelIds = () =>
 		$config?.default_models ? $config.default_models.split(',') : [];
 	const normalizeSelectedModels = (modelIds: string[] = []) => {
@@ -443,6 +448,9 @@
 	let composerInitialized = false;
 	let composerSettingsSave = Promise.resolve();
 	const rememberComposerPreferences = (snapshot: ComposerPreferences) => {
+		// [Gradient] An assistant chat starts from the assistant's selection, so its choices stay
+		// with the chat and never become the user's own for chats without an assistant.
+		if ($activeAssistantId) return;
 		// [Gradient] Never carry external connections into another chat.
 		const preferences = composerUserDefaults(snapshot);
 		if (equal($settings.composerTools, preferences)) return;
@@ -462,7 +470,6 @@
 		documentWriterEnabled,
 		selectedToolIds,
 		selectedToolSourceIds, // [Gradient]
-		selectedSkillIds,
 		selectedFilterIds
 	});
 	let composerSession = 0;
@@ -477,11 +484,12 @@
 			documentWriterEnabled,
 			selectedToolIds,
 			selectedToolSourceIds, // [Gradient]
-			selectedSkillIds,
 			selectedFilterIds
 		} = value);
 		composerInitialized = true;
 	};
+	// [Gradient] The Workspace switch (feature id `workspace`); not a remembered composer preference.
+	let workspaceEnabled = false;
 	let webSearchActive = false;
 	let showWebSearchConfirm = false;
 	let pendingWebSearchPrompt: string | null = null;
@@ -1090,12 +1098,13 @@
 
 		files = [];
 		composerInitialized = false;
+		workspaceEnabled = false;
 
 		const storageChatInput = sessionStorage.getItem(
 			`chat-input${chatIdProp ? `-${chatIdProp}` : ''}`
 		);
 
-		const loadResult = chatIdProp ? await loadChat() : 'not_found';
+		const loadResult = chatIdProp ? await loadChat(true) : 'not_found';
 
 		if (loadResult === 'aborted') {
 			return; // a newer navigateHandler is in charge; don't reset loading or redirect
@@ -1139,6 +1148,7 @@
 	};
 
 	const initEmbeddedDraft = async () => {
+		assistantDefaultModelBlocked.set(false);
 		// [Gradient] An embedded draft is a new chat too, without a sticky assistant.
 		selectedModels = reconcileAssistantSelection(llmSelection(selectedModels));
 		clearTimeout(saveControlsTimer);
@@ -1167,6 +1177,7 @@
 		files = [];
 		composerInitialized = false;
 		restoreComposerPreferences(composerPreferences(composerUserDefaults($settings.composerTools)));
+		workspaceEnabled = false;
 		prompt = '';
 		messageInput?.setText('');
 		await chatId.set('');
@@ -1206,7 +1217,6 @@
 		documentWriterEnabled,
 		selectedToolIds,
 		selectedToolSourceIds, // [Gradient]
-		selectedSkillIds,
 		selectedFilterIds
 	});
 	$: if (composerInitialized && !loading && !settingDefaults) {
@@ -1219,6 +1229,22 @@
 			}
 		}
 	}
+
+	// [Gradient] The Workspace switch is stored with the chat as soon as it changes, so a reload
+	// or reopening the chat never brings back an older state.
+	let lastSavedWorkspace = false;
+	$: if (workspaceEnabled !== lastSavedWorkspace && !loading && !settingDefaults) {
+		lastSavedWorkspace = workspaceEnabled;
+		if ($chatId && !$temporaryChatEnabled && history?.currentId) {
+			saveChatHandler($chatId, history);
+		}
+	}
+
+	// [Gradient] What a chat stores and a turn carries: the composer choices and the Workspace switch.
+	const chatFeatures = () => ({
+		...composerFeatures(currentComposerPreferences()),
+		workspace: workspaceEnabled
+	});
 
 	const saveSessionSelectedModels = () => {
 		const selectedModelsString = JSON.stringify(selectedModels);
@@ -1252,10 +1278,14 @@
 	};
 
 	// [Gradient] Refresh defaults only when assistant identity changes, never on history updates.
+	// Picking or removing an assistant in a chat not yet started sets its starting state again.
 	let oldActiveAssistantId = $activeAssistantId;
 	$: if ($activeAssistantId !== oldActiveAssistantId) {
 		oldActiveAssistantId = $activeAssistantId;
-		if (!history?.currentId) resetInput();
+		if (!history?.currentId) {
+			if (!chatIdProp) composerInitialized = false;
+			resetInput();
+		}
 	}
 	const resetInput = async () => {
 		if (selectedModelIds.filter((id) => id).length > 0) {
@@ -1282,7 +1312,10 @@
 	let settingDefaults = false;
 	const setDefaults = async (newChat = false) => {
 		if (settingDefaults || composerInitialized || (chatIdProp && !newChat)) return;
-		if ($settings.composerTools) {
+		// [Gradient] An assistant sets the starting state of every new chat with it: its selected
+		// functionalities, tools and filters are on, the rest off. The user's own saved
+		// choices (composerTools) start chats without an assistant.
+		if (!$activeAssistant && $settings.composerTools) {
 			restoreComposerPreferences(
 				composerPreferences(composerUserDefaults($settings.composerTools))
 			);
@@ -1290,6 +1323,7 @@
 		}
 		settingDefaults = true;
 		let liveWaiting: LiveFamily[] = [];
+		let assistantFeatureIds: string[] | null = null;
 
 		try {
 			if (!$tools) {
@@ -1300,25 +1334,36 @@
 					$config?.features?.enable_functions ? await getFunctions(localStorage.token) : []
 				);
 			}
-			if (!$skills) {
-				skills.set(await getSkills(localStorage.token));
-			}
 			// [Gradient] Until the user has chosen (composerTools), the tools the model decides on
 			// start on: web search, the document writer, OneDrive search and mail search. Strict
 			// data separation starts web search off, unless the user turned it on in Settings: it may
 			// reach the open internet, which would lock a fresh chat away from internal documents
 			// before anything is sent. OneDrive and mail search ask for consent on their first use.
-			if (!history?.currentId) {
+			const assistant = $activeAssistant;
+			assistantFeatureIds = assistant ? (assistant.info?.meta?.defaultFeatureIds ?? []) : null;
+			const starts = (id: string) => assistantFeatureIds?.includes(id) ?? true;
+			if (assistantFeatureIds) {
+				imageGenerationEnabled = false;
+				codeInterpreterEnabled = false;
+				selectedToolIds = [];
+				selectedSkillIds = [];
+				selectedFilterIds = [];
+			}
+			if (assistantFeatureIds || !history?.currentId) {
 				const webSearchAllowed =
 					$config?.features?.enable_web_search && $user?.permissions?.features?.web_search;
 				const always = ($settings?.webSearch ?? null) === 'always';
 				const strict = $config?.features?.feature_strict_data_separation ?? false;
-				webSearchEnabled = Boolean(webSearchAllowed && (always || !strict));
-				documentWriterEnabled = true;
+				// An assistant's web search starts on under strict separation too.
+				webSearchEnabled = Boolean(
+					webSearchAllowed && (assistantFeatureIds ? starts('web_search') : always || !strict)
+				);
+				documentWriterEnabled = starts('document_writer');
 				// OneDrive and mail search start on only with a grant; without one the composer
 				// offers to connect instead. A grant still loading is applied when it arrives.
-				const documentsOffered = Boolean($config?.features?.enable_live_documents);
-				const mailOffered = Boolean($config?.features?.enable_live_mail);
+				const documentsOffered =
+					Boolean($config?.features?.enable_live_documents) && starts('live_documents');
+				const mailOffered = Boolean($config?.features?.enable_live_mail) && starts('live_mail');
 				const documentsGranted = liveGranted($liveGrants, 'live_documents');
 				const mailGranted = liveGranted($liveGrants, 'mail');
 				liveDocumentsState = liveDefaultState(documentsOffered, documentsGranted);
@@ -1361,23 +1406,10 @@
 					selectedToolIds = authed;
 					pendingOAuthTools = unauthed;
 					await continueOAuthRedirect();
-				} else if ($settings?.tools) {
+				} else if (!assistantFeatureIds && $settings?.tools) {
 					selectedToolIds = $settings.tools;
 				} else {
 					selectedToolIds = selectedToolIds.filter((id) => !id.startsWith('direct_server:'));
-				}
-
-				// Set Default Skills
-				if (model?.info?.meta?.skillIds) {
-					selectedSkillIds = [
-						...new Set(
-							[...(model?.info?.meta?.skillIds ?? [])].filter((id) =>
-								($skills ?? []).find((s) => s.id === id && s.is_active)
-							)
-						)
-					];
-				} else {
-					selectedSkillIds = [];
 				}
 
 				// Set Default Filters (Toggleable only)
@@ -1388,13 +1420,15 @@
 				}
 
 				// Set Default Features
-				if (model?.info?.meta?.defaultFeatureIds) {
+				const defaultFeatureIds: string[] | undefined =
+					assistantFeatureIds ?? model?.info?.meta?.defaultFeatureIds;
+				if (defaultFeatureIds) {
 					if (
 						model.info?.meta?.capabilities?.['image_generation'] &&
 						$config?.features?.enable_image_generation &&
 						$user?.permissions?.features?.image_generation
 					) {
-						imageGenerationEnabled = model.info.meta.defaultFeatureIds.includes('image_generation');
+						imageGenerationEnabled = defaultFeatureIds.includes('image_generation');
 					}
 
 					if (
@@ -1404,7 +1438,7 @@
 					) {
 						// [Gradient] A default-on web search starts on, also under strict separation;
 						// otherwise the chat keeps the starting state set above.
-						if (model.info.meta.defaultFeatureIds.includes('web_search')) {
+						if (defaultFeatureIds.includes('web_search')) {
 							webSearchEnabled = true;
 						}
 					}
@@ -1414,7 +1448,12 @@
 						$config?.features?.enable_code_interpreter &&
 						$user?.permissions?.features?.code_interpreter
 					) {
-						codeInterpreterEnabled = model.info.meta.defaultFeatureIds.includes('code_interpreter');
+						codeInterpreterEnabled = defaultFeatureIds.includes('code_interpreter');
+					}
+
+					// [Gradient] The workspace switch follows the model default; it is not a saved composer choice.
+					if (model.info?.meta?.capabilities?.['workspace'] && sandboxAvailable()) {
+						workspaceEnabled = defaultFeatureIds.includes('workspace');
 					}
 				}
 
@@ -1430,7 +1469,7 @@
 			if (!composerInitialized) {
 				restoreComposerPreferences(
 					composerPreferences(
-						composerUserDefaults($settings.composerTools),
+						assistantFeatureIds ? {} : composerUserDefaults($settings.composerTools),
 						currentComposerPreferences()
 					)
 				);
@@ -1673,7 +1712,20 @@
 					message.content = data.content;
 				} else if (type === 'chat:message:files' || type === 'files') {
 					const previous = new Set((message.files ?? []).map((file: ChatAttachment) => file.id));
+					const shown = new Set(
+						(message.files ?? []).filter(isDeliveredFile).map((f) => f.object_id)
+					);
 					message.files = data.files;
+					// [Gradient] A newly delivered workspace file opens the document panel, like a generated document.
+					const delivered = (data.files ?? [])
+						.filter(isDeliveredFile)
+						.filter((file) => !shown.has(file.object_id));
+					if (delivered.length && ($settings?.detectDocuments ?? true) && !$mobile) {
+						requestedWorkspaceFile.set(delivered.at(-1) ?? null);
+						showDocument.set(true);
+						showControls.set(true);
+						openDocumentTabSignal.update((n) => n + 1);
+					}
 					chatFiles = mergeFiles(
 						chatFiles,
 						message.files.filter(
@@ -2343,6 +2395,7 @@
 		} else {
 			artifactContents.set([]);
 			documentContents.set([]);
+			requestedWorkspaceFile.set(null);
 		}
 	};
 
@@ -2467,6 +2520,19 @@
 						}))
 					];
 				}
+				// [Gradient] Workspace files an agent delivered open in the same panel.
+				const delivered = (message?.files ?? []).filter(isDeliveredFile);
+				docs = [
+					...docs,
+					...delivered.map((file) => ({
+						title: deliveredFileName(file),
+						content: '',
+						format: 'markdown' as const,
+						done: true,
+						file,
+						messageId: message.id
+					}))
+				];
 			}
 		});
 		documentContents.set(docs);
@@ -2486,6 +2552,7 @@
 	};
 
 	const initNewChat = async () => {
+		assistantDefaultModelBlocked.set(false);
 		prefetchLiveGrants();
 		// [Gradient] Reset the loaded chat so stale meta (e.g. agent_id from
 		// the previous chat) doesn't bleed into the empty-state Navbar.
@@ -2612,12 +2679,19 @@
 			selectedModels,
 			$page.url.searchParams.get('assistant')
 		);
+		const assistantDefault = assistantDefaultLLMId($rawModels, $activeAssistant, {
+			emptyChat: true,
+			explicitModel: urlChoosesLLM($page.url.searchParams, $rawModels),
+			selectionLocked: false
+		});
+		if (assistantDefault) selectedModels = [assistantDefault];
 
 		await showControls.set(false);
 		await showCallOverlay.set(false);
 		await showArtifacts.set(false);
 		await showDocument.set(false);
 		documentContents.set([]);
+		requestedWorkspaceFile.set(null);
 
 		if (!embedded && $page.url.pathname.includes('/c/')) {
 			window.history.replaceState(window.history.state, '', `/`);
@@ -2666,6 +2740,8 @@
 		if (writerParam !== null) {
 			documentWriterEnabled = ['true', 'auto', 'required'].includes(writerParam);
 		}
+
+		if ($page.url.searchParams.get('workspace') === 'true') workspaceEnabled = true;
 
 		if ($page.url.searchParams.get('tools')) {
 			selectedToolIds = $page.url.searchParams
@@ -2867,9 +2943,23 @@
 		}, 1000);
 	};
 
-	const loadChat = async () => {
+	const loadChat = async (opening = false) => {
+		assistantDefaultModelBlocked.set(true);
 		// [Gradient] Retain tri-state loading and abort before any stale result is applied.
 		const targetId = chatIdProp || $chatId;
+		const sameChat = chat?.id === targetId;
+		// [Gradient] A reload of the open chat (after a turn, a retry, a reconnect) keeps the Workspace switch as
+		// the user left it. Opening a chat restores its stored state; one saved before the switch was stored starts
+		// as its assistant does.
+		const restoreWorkspace = (features: Record<string, unknown> | null | undefined) => {
+			if (opening || !sameChat) {
+				workspaceEnabled =
+					typeof features?.workspace === 'boolean'
+						? features.workspace
+						: ($activeAssistant?.info?.meta?.defaultFeatureIds ?? []).includes('workspace');
+			}
+			lastSavedWorkspace = workspaceEnabled;
+		};
 		const isStaleLoad = () => (chatIdProp || $chatId) !== targetId;
 		noteChatDebug('loadChat start');
 		// chatIdProp is empty for chats started from the home page (URL set via replaceState)
@@ -2910,6 +3000,7 @@
 				)
 			);
 			lastSavedFeatures = JSON.stringify(currentComposerPreferences());
+			restoreWorkspace(preferences?.features);
 			tags = threadPage!.tags.map((name) => ({ name }));
 			chatTitle.set(threadPage!.title ?? $i18n.t('New Chat'));
 			const model = Object.values(projected.messages)
@@ -3002,6 +3093,7 @@
 					)
 				);
 				lastSavedFeatures = JSON.stringify(currentComposerPreferences());
+				restoreWorkspace(chatContent?.features);
 
 				// Load tasks from chat-level DB field
 				chatTasks = chat?.tasks ?? [];
@@ -3731,9 +3823,15 @@
 		messageInput?.focus({ preventScroll: true });
 	};
 
-	// [Gradient] Commands select assistants without changing the independently picked LLM.
+	// [Gradient] Commands share the initial-default boundary with mentions and drops.
 	const handleAssistantCommand = (query = '') => {
-		selectAssistant(query, !history?.currentId, $i18n);
+		const defaultId = selectAssistant(
+			query,
+			!history?.currentId && Object.keys(history?.messages ?? {}).length === 0,
+			$i18n,
+			urlChoosesLLM($page.url.searchParams, $rawModels)
+		);
+		if (defaultId) selectedModels = [defaultId];
 		messageInput?.setText('');
 		prompt = '';
 		messageInput?.focus({ preventScroll: true });
@@ -3808,7 +3906,17 @@
 	// Phase 1 left this comment in but new upstream call sites in the merge
 	// reference `submitHandler` by name (9 of them across this file). Aliasing
 	// keeps both names live without rewriting every call site.
-	const submitPrompt = async (userPrompt, { _raw = false } = {}) => {
+	// [Gradient] `inputFiles` are the files of a message released from the queue. Such a message is sent
+	// with its own files and leaves the composer's draft (text and files) alone.
+	const submitPrompt = async (userPrompt, inputFiles: ChatAttachment[] | null = null) => {
+		const queued = Array.isArray(inputFiles);
+		const turnFiles: ChatAttachment[] = queued ? inputFiles : files;
+		const clearComposer = () => {
+			if (queued) return;
+			messageInput?.setText('');
+			prompt = '';
+			files = [];
+		};
 		if ($config?.features?.enable_v2_threads) selectedModels = selectedModels.slice(0, 1);
 		const _selectedModels = selectedModels.map((modelId) =>
 			$models.map((m) => m.id).includes(modelId) ? modelId : ''
@@ -3851,7 +3959,7 @@
 			toast.warning($i18n.t('Answer the question above first: allow the action or not.'));
 			return;
 		}
-		if (userPrompt === '' && files.length === 0) {
+		if (userPrompt === '' && turnFiles.length === 0) {
 			toast.error($i18n.t('Please enter a prompt'));
 			return;
 		}
@@ -3872,7 +3980,7 @@
 
 		if (
 			($config?.file?.max_count ?? null) !== null &&
-			files.length + chatFiles.length > $config?.file?.max_count
+			turnFiles.length + chatFiles.length > $config?.file?.max_count
 		) {
 			toast.error(
 				$i18n.t(`You can only chat with a maximum of {{maxCount}} file(s) at a time.`, {
@@ -3894,15 +4002,13 @@
 
 		if (
 			($chatRequestQueues[$chatId] ?? []).some((m) => isAwaitingUpload(m.files)) ||
-			isAwaitingUpload(files)
+			isAwaitingUpload(turnFiles)
 		) {
 			chatRequestQueues.update((q) => ({
 				...q,
-				[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files }]
+				[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files: turnFiles }]
 			}));
-			messageInput?.setText('');
-			prompt = '';
-			files = [];
+			clearComposer();
 			return;
 		}
 
@@ -3914,15 +4020,12 @@
 		if (isGenerating) {
 			if ($settings?.enableMessageQueue ?? true) {
 				// Enqueue the request
-				const _files = structuredClone(files);
+				const _files = structuredClone(turnFiles);
 				chatRequestQueues.update((q) => ({
 					...q,
 					[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files: _files }]
 				}));
-				// Clear input
-				messageInput?.setText('');
-				prompt = '';
-				files = [];
+				clearComposer();
 				return;
 			} else {
 				// Interrupt: stop current generation and proceed
@@ -3942,11 +4045,8 @@
 
 		rememberComposerPreferences(currentComposerPreferences());
 
-		messageInput?.setText('');
-		prompt = '';
-
 		const messages = createMessagesList(history, history.currentId);
-		const _files = structuredClone(files);
+		const _files = structuredClone(turnFiles);
 
 		// [Gradient] 'url' — a web page attached for the agent to fetch live
 		// (GRA-222). It joins the chat-level attachments for the same reason
@@ -3967,8 +4067,7 @@
 				array.findIndex((i) => JSON.stringify(i) === JSON.stringify(item)) === index
 		);
 
-		files = [];
-		messageInput?.setText('');
+		clearComposer();
 
 		// Create user message
 		let userMessageId = uuidv4();
@@ -4222,6 +4321,7 @@
 					$user?.permissions?.features?.document_writer
 						? documentWriterEnabled
 						: false,
+				workspace: sandboxAvailable() ? workspaceEnabled : false,
 				// [Gradient] A family known to have no grant is never sent on.
 				live_documents: $config?.features?.enable_live_documents
 					? grantedLiveState(liveDocumentsState, liveGranted($liveGrants, 'live_documents'))
@@ -4399,10 +4499,6 @@
 			}
 		}
 
-		// Menu-selected skills are sent as IDs; inline <$skillId|label> mentions stay
-		// in the message so the backend can inject their full content.
-		const skillIds = [...selectedSkillIds];
-
 		// Only send terminal_id if the model has terminal capability enabled
 		const terminalEnabled = model.info?.meta?.capabilities?.terminal ?? true;
 		const useChatVariablesFallback =
@@ -4476,7 +4572,6 @@
 
 				filter_ids: selectedFilterIds.length > 0 ? selectedFilterIds : undefined,
 				tool_ids: toolIds.length > 0 ? toolIds : undefined,
-				skill_ids: skillIds.length > 0 ? skillIds : undefined,
 				terminal_id:
 					terminalEnabled &&
 					supportsComposerFeature('terminal') &&
@@ -4835,7 +4930,7 @@
 				message.position,
 				content,
 				selectedModels[0],
-				composerFeatures(currentComposerPreferences())
+				chatFeatures()
 			);
 			await createThreadVersion(threadPage, at, input, 'edit');
 		} catch (error) {
@@ -4865,11 +4960,7 @@
 				const last = page.messages.at(-1);
 				if (message.position && message.position !== last?.position)
 					throw new Error($i18n.t('Reload this chat to continue'));
-				const { at, input } = threadRegenerationInput(
-					page,
-					message.model,
-					composerFeatures(currentComposerPreferences())
-				);
+				const { at, input } = threadRegenerationInput(page, message.model, chatFeatures());
 				await createThreadVersion(page, at, input, 'regenerate');
 			} catch (error) {
 				toast.error(`${error}`);
@@ -4994,7 +5085,7 @@
 				{
 					id: _chatId,
 					title: $i18n.t('New Chat'),
-					features: composerFeatures(currentComposerPreferences()),
+					features: chatFeatures(),
 					models: selectedModels,
 					system: $settings.system ?? undefined,
 					params: params,
@@ -5041,7 +5132,7 @@
 	const saveChatHandler = (_chatId, history) => {
 		if ($chatId !== _chatId || $temporaryChatEnabled) return chatSaveQueue;
 		if ($config?.features?.enable_v2_threads) {
-			const features = composerFeatures(currentComposerPreferences());
+			const features = chatFeatures();
 			chatSaveQueue = chatSaveQueue
 				.then(async () => {
 					if (savedThreadFeatures?.id === _chatId && equal(savedThreadFeatures.features, features))
@@ -5060,7 +5151,7 @@
 			messages: createMessagesList(history, history.currentId),
 			params: structuredClone(params),
 			files: structuredClone(chatFiles),
-			features: composerFeatures(currentComposerPreferences())
+			features: chatFeatures()
 		};
 		chatSaveQueue = chatSaveQueue
 			.then(async () => {
@@ -5559,6 +5650,7 @@
 										bind:imageGenerationEnabled
 										bind:codeInterpreterEnabled
 										bind:documentWriterEnabled
+										bind:workspaceEnabled
 										{pendingOAuthTools}
 										{oauthRedirectHandler}
 										bind:liveDocumentsState
@@ -5656,6 +5748,7 @@
 										bind:selectedFilterIds
 										bind:imageGenerationEnabled
 										bind:codeInterpreterEnabled
+										bind:workspaceEnabled
 										{pendingOAuthTools}
 										bind:documentWriterEnabled
 										{oauthRedirectHandler}
@@ -5724,6 +5817,7 @@
 									bind:documentWriterEnabled
 									bind:liveDocumentsState
 									bind:liveMailState
+									bind:workspaceEnabled
 									bind:webSearchEnabled
 									bind:atSelectedModel
 									bind:showCommands

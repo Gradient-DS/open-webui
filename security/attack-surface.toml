@@ -1,7 +1,6 @@
 # Unsupported raw media is a strict 415 type refusal; live processing/knowledge positives select the genuine settled text/plain transfer. Separate SVG retention/authorization controls and all required routes remain.
 # Transfer completion: upload seeds poll completed status and cleared job; retained media can be processed later from trusted storage. Original reads bind missing catalog size to authenticated download length. No route exemption.
-# Upload refusal regression: existing file/skill seeds and guards retain specific MIME failures and synchronous 415 for unsupported media. No exemption.
-# File upload skill body seed requires exact foreign-target 404 concealment.
+# Upload refusal regression: existing file seeds and guards retain specific MIME failures and synchronous 415 for unsupported media. No exemption.
 # Retrieval process/file and process/files/batch keep file and knowledge seeds; failures contain no upstream detail.
 # Upload cancellation: files/{id} deletion and knowledge file/remove and reset keep their existing file/knowledge seeds.
 # Owner controls and cross-user refusals remain required; noncreator writers record durable pending cancellation.
@@ -53,6 +52,10 @@ required_drive_routes = [
   "POST /api/v1/knowledge/{id}/file/move",
   "POST /api/v1/knowledge/{id}/file/remove",
   "POST /api/v1/knowledge/{id}/file/update",
+  "GET /api/v1/models/id/{id}/skill-files",
+  "PUT /api/v1/models/id/{id}/skill-files",
+  "DELETE /api/v1/models/id/{id}/skill-files",
+  "GET /api/v1/models/id/{id}/skill",
 ]
 
 # Caller-index 404s return 403 no_access without content; individual chat 404s stay unavailable.
@@ -219,7 +222,7 @@ actor = "user"
 key = "file"
 name = "id"
 prefix = "/api/v1/files/{id}"
-description = "routers/files.py authenticates the upload owner. Genuine SVG bytes remain local even with platform mode; documents relay and commit in the request, then finish asynchronously through owner-authenticated status polling. Skill retention requires write authority and an atomic skill_file link. No process=false document bypass."
+description = "routers/files.py authenticates the upload owner. Genuine SVG bytes remain local even with platform mode; documents relay and commit in the request, then finish asynchronously through owner-authenticated status polling. No process=false document bypass."
 via = "POST /api/v1/files/"
 extract = "id"
 files = [{ "field" = "file", "filename" = "attack-{token}.svg", "content" = "<svg xmlns='http://www.w3.org/2000/svg'><text>Attack file {token}</text></svg>", "content_type" = "image/svg+xml" }]
@@ -298,27 +301,6 @@ name = "id"
 prefix = "/api/v1/groups/id/{id}"
 description = "routers/groups.py:create_new_group returns GroupResponse.id. Drive mode reads the existing platform mirror; identity and membership writes are console-only."
 seeded_by = "seed_group"
-depends_on = []
-actor = "user"
-
-[[parameter]]
-key = "skill"
-v2_refused_value = "fictional-disabled-skill-{token}"
-name = "id"
-prefix = "/api/v1/skills/id/{id}"
-description = "routers/skills.py:create_new_skill inserts the requested lowercased id. Admin satisfies workspace.skills/workspace.skills_import. models/skills.py declares name unique independently of id, so BOTH include the per-pass token."
-via = "POST /api/v1/skills/create"
-body = { "id" = "attack-skill-{token}", "name" = "Attack skill {token}", "content" = "Attack skill content" }
-extract = "id"
-actor = "user"
-
-[[parameter]]
-key = "skill_bundle"
-v2_refused_value = "fictional-disabled-skill_bundle-{token}"
-name = "id"
-prefix = "/api/v1/skills/id/{id}/files"
-description = "Seed a private skill with separate inline text files for read/edit, move and removal. Replacing a bundle file and deleting its skill also remove unreferenced backing File rows and bytes after verified commit. Product configuration must entitle and enable skills and skill_files; no OWUI config writes enable them."
-seeded_by = "seed_skill_bundle"
 depends_on = []
 actor = "user"
 
@@ -417,6 +399,18 @@ name = "provider"
 prefix = "/oauth/{provider}"
 description = "utils/oauth.py registers login providers from environment configuration. With soev-api configured, callback account selection uses only the verified token sub. Startup refuses custom OAUTH_SUB_CLAIM or oauth.sub_claim settings. The login token's /v1/me person selects an unknown login's account by user.person_id and must agree with a known account's person_id before login. Null person bindings are written from /v1/me with uniqueness enforced; new accounts and credentials are inserted atomically with the verified person, and concurrent creation resolves by person_id. No platform OAuth session lacks a verified person; email never attaches. Another subject already bound to that provider or a person mismatch refuses 403; discovery failures refuse 503 before signup. Unit coverage: test/soev/test_login_attach.py and test/soev/test_login_subject.py. No HTTP endpoint creates a provider or its external authorization state; CI has no OAuth issuer."
 unseedable = "utils/oauth.py registers login providers from environment configuration. No HTTP endpoint creates a provider or its external authorization state; CI has no OAuth issuer."
+
+[[parameter]]
+backed_by = "soev-solutions"
+key = "assistant_skill"
+name = "id"
+prefix = "/api/v1/models/id/{id}"
+description = "routers/assistant_skill_files.py: the ordinary caller's own assistant with Workspace on, so its save creates the store-only skill folder (soev/assistant_skills.py) with a generated SKILL.md. It has no access grants: the owner is the positive control on all four routes (writes are owner-only, reads need read access), and the admin and intruder are refused (403) on every one, including list and export."
+via = "POST /api/v1/models/create"
+body = { "id" = "fictional-skill-assistant-{token}", "name" = "Fictional skill assistant {token}", "base_model_id" = "{model}", "meta" = { "description" = "Fictional skill folder", "capabilities" = { "workspace" = true } }, "params" = { "system" = "Fictional instructions" } }
+extract = "id"
+depends_on = ["model"]
+actor = "user"
 
 [[parameter]]
 backed_by = "soev-solutions"
@@ -559,6 +553,16 @@ same_as = "meeting"
 
 [[parameter]]
 backed_by = "soev-solutions"
+key = "thread_object"
+name = "object_id"
+prefix = "/api/v1/threads/{thread_id}/objects/{object_id}"
+description = "soev/thread_objects.py relays soev-api's thread object download as the caller; soev-api serves only the owner of the thread, so another person and an admin get the concealed 404. The seed uploads a silent WAV into the caller-owned meeting thread (POST /api/v1/meetings/audio), stored as an object of that thread; its id names the object. thread_id resolves to the same meeting (platform_thread)."
+seeded_by = "seed_thread_object"
+depends_on = ["meeting"]
+actor = "user"
+
+[[parameter]]
+backed_by = "soev-solutions"
 key = "platform_thread_versions"
 name = "thread_id"
 prefix = "/api/v1/threads/{thread_id}/versions"
@@ -580,31 +584,6 @@ status = 409
 detail = "unavailable"
 json = { detail = "unavailable" }
 reason = "The seeded chat has completed its turn. The platform deliberately returns 409 thread_active when cancellation has no cancellable run; ThreadClient preserves the conflict without exposing upstream details. Other users must still be refused by platform ownership."
-
-[[field]]
-route = "POST /api/v1/skills/id/{id}/files"
-description = "Create a new inline file in the owned skill; file_id and content are mutually exclusive."
-json = { path = "fictional-create.txt", content = "Fictional new skill file." }
-
-[[field]]
-route = "PUT /api/v1/skills/id/{id}/files"
-description = "Edit the seeded file without consuming the files used by move and remove controls."
-json = { path = "fictional-edit.txt", content = "Fictional edited skill file." }
-
-[[field]]
-route = "GET /api/v1/skills/id/{id}/files/content"
-description = "Read the seeded private file through its skill path and the caller's session."
-params = { path = "fictional-edit.txt" }
-
-[[field]]
-route = "POST /api/v1/skills/id/{id}/files/move"
-description = "Move the dedicated seed file without consuming read/edit or remove controls."
-json = { from_path = "fictional-move.txt", to_path = "fictional-moved.txt" }
-
-[[field]]
-route = "POST /api/v1/skills/id/{id}/files/remove"
-description = "Remove the dedicated seed file from the owned skill."
-json = { path = "fictional-remove.txt" }
 
 [[destructive]]
 id = "POST /api/v1/auths/signout"
@@ -742,6 +721,19 @@ params = { name = "attack-{token}.wav" }
 body_base64 = "UklGRiYAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQIAAAAAAA=="
 
 [[field]]
+backed_by = "soev-solutions"
+route = "PUT /api/v1/models/id/{id}/skill-files"
+description = "Multipart: a path form field and the file part. Stores a fictional text file at a nested path in the owner's skill folder (one platform ingest job: declare, PUT the bytes, commit); the DELETE control removes it again."
+form = { path = "references/created.txt" }
+files = [{ field = "file", filename = "created.txt", content = "Fictional skill file {token}", content_type = "text/plain" }]
+
+[[field]]
+backed_by = "soev-solutions"
+route = "DELETE /api/v1/models/id/{id}/skill-files"
+description = "Removes the path the PUT owner control stores; a path the folder does not hold is a no-op, so later passes stay positive."
+params = { path = "references/created.txt" }
+
+[[field]]
 route = "GET /api/v1/models/model/sharing"
 description = "routers/models.py:get_model_sharing reads the seeded model; only its owner sees the items left out of sharing."
 params = { "id" = "{assistant}" }
@@ -851,7 +843,7 @@ v2 = { json = { "[].file_id" = "{platform_document}" } }
 
 [[field]]
 route = "POST /api/v1/files/"
-description = "A genuine SVG upload exercises authenticated image admission without a platform service. The crossuser body target separately tests another owner’s skill, with an atomic link as positive control."
+description = "A genuine SVG upload exercises authenticated image admission without a platform service."
 files = [{ field = "file", filename = "attack-{token}.svg", content = "<svg xmlns='http://www.w3.org/2000/svg'><text>Attack upload {token}</text></svg>", content_type = "image/svg+xml" }]
 params = { process = false }
 
@@ -1473,141 +1465,6 @@ routes = [
   "PUT /api/v1/notifications/targets/{target_id}/default",
 ]
 
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "GET /api/v1/skills/"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "POST /api/v1/skills/create"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "GET /api/v1/skills/export"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "GET /api/v1/skills/id/{id}"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "POST /api/v1/skills/id/{id}/access/update"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "DELETE /api/v1/skills/id/{id}/delete"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "GET /api/v1/skills/id/{id}/files"
-status = 403
-detail = "Feature 'skills' is not available in your plan"
-json = { detail = "Feature 'skills' is not available in your plan" }
-reason = "routers/skill_files.py:require_skill_files calls require_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "POST /api/v1/skills/id/{id}/files"
-status = 403
-detail = "Feature 'skills' is not available in your plan"
-json = { detail = "Feature 'skills' is not available in your plan" }
-reason = "routers/skill_files.py:require_skill_files calls require_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "PUT /api/v1/skills/id/{id}/files"
-status = 403
-detail = "Feature 'skills' is not available in your plan"
-json = { detail = "Feature 'skills' is not available in your plan" }
-reason = "routers/skill_files.py:require_skill_files calls require_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "GET /api/v1/skills/id/{id}/files/content"
-status = 403
-detail = "Feature 'skills' is not available in your plan"
-json = { detail = "Feature 'skills' is not available in your plan" }
-reason = "routers/skill_files.py:require_skill_files calls require_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "POST /api/v1/skills/id/{id}/files/move"
-status = 403
-detail = "Feature 'skills' is not available in your plan"
-json = { detail = "Feature 'skills' is not available in your plan" }
-reason = "routers/skill_files.py:require_skill_files calls require_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "POST /api/v1/skills/id/{id}/files/remove"
-status = 403
-detail = "Feature 'skills' is not available in your plan"
-json = { detail = "Feature 'skills' is not available in your plan" }
-reason = "routers/skill_files.py:require_skill_files calls require_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "POST /api/v1/skills/id/{id}/toggle"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "POST /api/v1/skills/id/{id}/update"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
-[[control]]
-runtime_soev_backed = "drive"
-all_actors = true
-route = "GET /api/v1/skills/list"
-status = 403
-detail = "Feature is unavailable"
-json = { detail = "Feature is unavailable" }
-reason = "routers/skills.py applies require_platform_feature before resource lookup; the sealed platform product configuration disables this feature. Every actor must receive this exact refusal."
-
 [[field]]
 route = "POST /api/v1/tasks/auto/completions"
 description = "A valid autocomplete request reaches the disabled task feature in the platform runtime."
@@ -1629,6 +1486,7 @@ reason = "routers/tasks.py:generate_autocompletion refuses when task.autocomplet
 reason = "Product-owner removal of local runtime features (owui-dead-features)."
 routes = [
   "DELETE /api/v1/notifications/targets/{target_id}",
+  "DELETE /api/v1/skills/id/{id}/delete",
   "DELETE /api/v1/tools/id/{id}/delete",
   "GET /api/v1/auths/2fa/status",
   "GET /api/v1/auths/password/reset/{token}/validate",
@@ -1637,6 +1495,12 @@ routes = [
   "GET /api/v1/functions/id/{id}/valves/user/spec",
   "GET /api/v1/notifications/events",
   "GET /api/v1/notifications/targets",
+  "GET /api/v1/skills/",
+  "GET /api/v1/skills/export",
+  "GET /api/v1/skills/id/{id}",
+  "GET /api/v1/skills/id/{id}/files",
+  "GET /api/v1/skills/id/{id}/files/content",
+  "GET /api/v1/skills/list",
   "GET /api/v1/tasks/config",
   "GET /api/v1/tools/",
   "GET /api/v1/tools/export",
@@ -1674,6 +1538,13 @@ routes = [
   "POST /api/v1/retrieval/process/web",
   "POST /api/v1/retrieval/process/web/search",
   "POST /api/v1/retrieval/process/youtube",
+  "POST /api/v1/skills/create",
+  "POST /api/v1/skills/id/{id}/access/update",
+  "POST /api/v1/skills/id/{id}/files",
+  "POST /api/v1/skills/id/{id}/files/move",
+  "POST /api/v1/skills/id/{id}/files/remove",
+  "POST /api/v1/skills/id/{id}/toggle",
+  "POST /api/v1/skills/id/{id}/update",
   "POST /api/v1/tasks/image_prompt/completions",
   "POST /api/v1/tools/create",
   "POST /api/v1/tools/id/{id}/access/update",
@@ -1701,17 +1572,8 @@ routes = [
   "POST /ollama/v1/responses/{url_idx}",
   "PUT /api/v1/notifications/targets/{target_id}",
   "PUT /api/v1/notifications/targets/{target_id}/default",
+  "PUT /api/v1/skills/id/{id}/files",
 ]
-
-
-[[body_target]]
-route = "POST /api/v1/files/"
-owner = "skill_bundle"
-description = "Retain bytes only for a caller-writable skill and an atomic link; another owner and an administrator without write access receive exactly the same 404 as a missing skill, before storage. Skill lookup and write authority precede plan disclosure. The sealed platform uses a missing skill refusal seed; its owner route control uploads genuine SVG without skill metadata. Entitled skill owner/writer admission is proved in test_skill_uploads. No exemption."
-params = { process = false }
-form = { metadata = '{"skill_id":"{skill_bundle}","skill_path":"attack-upload-{token}.pdf"}' }
-v2_owner_control = { params = { process = false }, files = [{ field = "file", filename = "attack-owner-{token}.svg", content = "<svg xmlns='http://www.w3.org/2000/svg'><text>Fictional owner upload {token}</text></svg>", content_type = "image/svg+xml" }] }
-files = [{ field = "file", filename = "attack-{token}.pdf", content = "%PDF-1.7 attack skill {token}", content_type = "application/pdf" }]
 
 
 [[fixture]]

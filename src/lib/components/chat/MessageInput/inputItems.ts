@@ -27,6 +27,7 @@ export const INPUT_ITEMS: readonly InputItem[] = [
 	{ id: 'web_search', section: 'tools', pinnable: true },
 	{ id: 'code_interpreter', section: 'tools', pinnable: true },
 	{ id: 'document_writer', section: 'tools', pinnable: true },
+	{ id: 'workspace', section: 'tools', pinnable: true },
 	{ id: 'filter:*', section: 'tools', pinnable: true },
 	{ id: 'tools', section: 'tools', pinnable: true },
 	{ id: 'skills', section: 'tools', pinnable: true }

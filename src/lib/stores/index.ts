@@ -7,6 +7,7 @@ import type { Banner } from '$lib/types';
 import type { Socket } from 'socket.io-client';
 import type { AudioQueue } from '$lib/utils/audio';
 import type { ProfileRule } from '$lib/utils/models/profile';
+import type { DeliveredFile } from '$lib/utils/deliveredFile';
 
 import emojiShortCodes from '$lib/emoji-shortcodes.json';
 
@@ -157,6 +158,7 @@ export const artifactContents = writable(null);
 
 export const showDocument = writable(false);
 export const openDocumentTabSignal = writable(0);
+export const requestedWorkspaceFile = writable<DeliveredFile | null>(null);
 
 export const submitPromptSignal: Writable<{ text: string; ts: number } | null> = writable(null);
 
@@ -170,7 +172,12 @@ export const choiceBlockRegistry: Writable<Record<string, Record<string, ChoiceR
 	writable({});
 export const selectedDocumentIndex = writable(0);
 export const documentContents: Writable<Array<
-	AgentDocument & { sources?: any[]; messageId?: string }
+	AgentDocument & {
+		sources?: any[];
+		messageId?: string;
+		// [Gradient] A workspace file an agent delivered: the panel shows its rendered pages, not markdown.
+		file?: DeliveredFile;
+	}
 > | null> = writable(null);
 
 export const embed = writable(null);
@@ -388,6 +395,7 @@ type Config = {
 		enable_signup: boolean;
 		enable_login_form: boolean;
 		enable_web_search?: boolean;
+		enable_sandbox?: boolean; // [Gradient] the platform offers the agent's sandbox
 		enable_web_search_confirmation?: boolean;
 		web_search_confirmation_content?: string;
 		whats_new_models?: Record<string, string[]>; // [Gradient] per release, from WHATS_NEW_MODELS
@@ -428,6 +436,10 @@ type Config = {
 		feature_notes_ai_controls?: boolean;
 		feature_voice?: boolean;
 		feature_changelog?: boolean;
+		// [Gradient] Vergadering: the language the start form preselects (auto, nl or en).
+		meeting_default_language?: string;
+		// [Gradient] Vergadering: the longest a recording may run, in minutes.
+		meeting_max_minutes?: number;
 		feature_system_prompt?: boolean;
 		feature_models?: boolean;
 		feature_model_meters?: boolean;
@@ -440,7 +452,6 @@ type Config = {
 		enable_v2_threads?: boolean;
 		feature_chat_controls_sections?: string[];
 		feature_skills?: boolean;
-		feature_skill_files?: boolean;
 		feature_builtin_tools?: boolean;
 		feature_strict_data_separation?: boolean;
 		feature_tool_servers?: boolean;

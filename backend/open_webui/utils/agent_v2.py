@@ -34,10 +34,12 @@ from open_webui.soev import (
     acting,
     agent_threads,
     assistant_files,
+    assistant_skills,
     identity,
     ingest,
     live_documents,
     model_catalog,
+    sandbox_files,
     threads,
     tool_questions,
 )
@@ -137,6 +139,16 @@ def _filled(declared: dict[str, Any], params: dict[str, str]) -> dict[str, Any] 
         if isinstance(template, str) and all(name in params for name in _PLACEHOLDER.findall(template)):
             return {'description': template, **{name: params[name] for name in _PLACEHOLDER.findall(template)}}
     return None
+
+
+#: [Gradient] Names a status line lists before it counts the rest, so a long list cannot flood it.
+_LISTED = 3
+
+
+def _listed(names: list[str]) -> str:
+    """[Gradient] The first names, then `+N` for the rest."""
+    shown = ', '.join(names[:_LISTED])
+    return f'{shown} +{len(names) - _LISTED}' if len(names) > _LISTED else shown
 
 
 def _field(element: dict[str, Any], field: str) -> Any:
@@ -960,10 +972,18 @@ def _zone(metadata: dict[str, Any]) -> dict[str, str]:
 
 
 def _tools(
-    metadata: dict[str, Any], web_search_allowed: bool, live_documents_allowed: bool, live_mail_allowed: bool
+    metadata: dict[str, Any],
+    web_search_allowed: bool,
+    live_documents_allowed: bool,
+    live_mail_allowed: bool,
+    sandbox_offered: bool,
+    sandbox_allowed: bool,
 ) -> dict[str, dict[str, str]]:
     """[Gradient] The turn's `tools` field, from the web search control. Uit is sent too, so the deployment's
-    default never decides for the user, and so is every turn where OWUI does not allow web search."""
+    default never decides for the user, and so is every turn where OWUI does not allow web search. The sandbox
+    tool is named only where the platform offers a sandbox (elsewhere the agent has no such tool), and is off
+    there as web search is when OWUI does not allow it."""
+    features = metadata.get('features') or {}
     state = tool_state(metadata.get('features'), 'web_search') if web_search_allowed else 'off'
     documents = (metadata.get('features') or {}).get('live_documents') if live_documents_allowed else 'off'
     if documents not in ('auto', 'required'):
@@ -980,8 +1000,58 @@ def _tools(
             'attach_live_document': documents,
             'search_mail': mail,
             'read_mail': mail,
+            # [Gradient] The Workspace switch (feature id `workspace`, kept only for a model that can work in
+            # the sandbox, main.py); off is sent too. The platform decides per person whether the turn gets one.
+            **(
+                {
+                    sandbox_files.SANDBOX_TOOL: (
+                        'auto' if sandbox_allowed and features.get('workspace') is True else 'off'
+                    )
+                }
+                if sandbox_offered
+                else {}
+            ),
         }
     }
+
+
+# [Gradient] The platform installs at most this many skills into a turn's sandbox.
+MAX_SKILLS = 20
+
+
+async def _skills(turn: 'AgentTurn', tools: dict[str, dict[str, str]]) -> list[dict[str, str]]:
+    """[Gradient] The turn's `input.skills`: the assistant's skill folder, only while the sandbox is on for the turn
+    and the user may read the folder. The platform installs it before the first sandbox command and fails the turn
+    when it cannot."""
+    if tools['tools'].get(sandbox_files.SANDBOX_TOOL) != 'auto':
+        return []
+    # An assistant/LLM split turn runs the picked LLM as `model_id`; the assistant is `assistant_id`.
+    model_id = turn.metadata.get('assistant_id') or turn.metadata.get('model_id')
+    model = await Models.get_model_by_id(model_id) if model_id else None
+    if model is None or not model.base_model_id:
+        return []
+    skill = await assistant_skills.selection(model, client=turn.client, as_user=turn.as_user)
+    return [skill][:MAX_SKILLS] if skill is not None else []
+
+
+async def _sandbox_offered() -> bool:
+    """[Gradient] Whether the platform offers the agent's sandbox (`/v1/capabilities`); a person's use of it is
+    the platform's decision at turn mint (`sandbox:use`), as for web search."""
+    from open_webui.env import AGENT_API_ENABLED
+    from open_webui.soev import capabilities
+
+    return AGENT_API_ENABLED and await capabilities.has(capabilities.SANDBOX)
+
+
+async def _sandbox_allowed(user_id: str) -> bool:
+    """[Gradient] `features` is client-supplied: the sandbox must be on for the tenant and the user's to use,
+    as web search is."""
+    if not await Config.get('sandbox.enable'):
+        return False
+    user = await Users.get_user_by_id(user_id)
+    if user is None:
+        return False
+    return await has_permission(user.id, 'features.sandbox', await Config.get('user.permissions'))
 
 
 async def _live_mail_allowed() -> bool:
@@ -1198,7 +1268,7 @@ def _error(
 ) -> dict[str, Any]:
     dutch = (language or '').lower().startswith('nl')
     message = _ERRORS['nl' if dutch else 'en'].get(code) or _ERRORS['nl' if dutch else 'en']['']
-    if code == 'invalid_field' and constraint is not None:
+    if constraint is not None and code in _REFUSAL_CODES:
         message = _refusal(constraint, model=model, detail=detail, language=language) or message
     return {'error': {'code': code, 'message': message, **(diagnostics or {})}}
 
@@ -1319,6 +1389,18 @@ _REFUSALS = {
             'The agent could not use the selected external connections ({detail}). '
             'Change the selection and send your message again.'
         ),
+        'chat:skills': (
+            "The agent could not accept this assistant's skill files. "
+            'Turn off Workspace and send your message again, or ask the owner of the assistant to save it again.'
+        ),
+        'skills:chunking': (
+            'The skill files of this assistant are stored in the wrong kind of collection. '
+            'Turn off Workspace and send your message again, and ask the owner of the assistant to report this.'
+        ),
+        'knowledge:chunking_none': (
+            'A selected knowledge base only stores files and cannot be searched. '
+            'Remove it from the chat and send your message again.'
+        ),
     },
     'nl': {
         'chat:model': 'De assistent kon model "{model}" niet gebruiken. Kies een ander model.',
@@ -1344,8 +1426,24 @@ _REFUSALS = {
             'De assistent kon de gekozen externe koppelingen niet gebruiken ({detail}). '
             'Pas de selectie aan en verstuur je bericht opnieuw.'
         ),
+        'chat:skills': (
+            'De assistent kon de skillbestanden van deze assistent niet accepteren. Zet Werkruimte uit en '
+            'verstuur je bericht opnieuw, of vraag de eigenaar van de assistent hem opnieuw op te slaan.'
+        ),
+        'skills:chunking': (
+            'De skillbestanden van deze assistent staan in het verkeerde soort verzameling. Zet Werkruimte uit en '
+            'verstuur je bericht opnieuw, en vraag de eigenaar van de assistent dit te melden.'
+        ),
+        'knowledge:chunking_none': (
+            'Een gekozen kennisbank bewaart alleen bestanden en is niet doorzoekbaar. '
+            'Haal hem uit de chat en verstuur je bericht opnieuw.'
+        ),
     },
 }
+
+# [Gradient] Refusal codes whose constraint names the reason: a malformed field, or a collection selected for what its
+# chunking cannot do (store-only skill folders versus searchable knowledge bases).
+_REFUSAL_CODES = frozenset({'invalid_field', 'chunking_mode_mismatch'})
 
 # [Gradient] A message chose a personal MCP server the person is not signed in to (decision 55). soev-api's detail
 # is the English sentence to show, naming the servers; Dutch names them in its own sentence.
@@ -1448,7 +1546,7 @@ async def _as_source(element: dict[str, Any], whole: dict[str, Any] | None) -> d
     snippet a file-snippet one: the file was not opened."""
     whole = whole or {}
     properties = {
-        'title': whole.get('title') or whole.get('filename'),
+        'title': whole.get('title') or whole.get('filename') or whole.get('name'),
         'source_id': whole.get('source_id'),
         'source_url': whole.get('source_url') or whole.get('web_url') or whole.get('url'),
         'page_numbers': element.get('pages'),
@@ -1471,6 +1569,22 @@ async def _as_source(element: dict[str, Any], whole: dict[str, Any] | None) -> d
         **({'provider': provider} if isinstance(provider, str) and provider else {}),
         'properties': {key: value for key, value in properties.items() if value is not None},
     }
+
+
+_ROOT_STREAM = 'root'
+#: [Gradient] Delegations whose subagent shows one rolling line: each step replaces the call's own line while it
+#: runs, which ends on how long it took, instead of a line per step.
+_ROLLED = frozenset({sandbox_files.SANDBOX_TOOL})
+#: [Gradient] A subagent's stream: the delegating tool and its call's place in the root output.
+_SUBAGENT = re.compile(r'^root/(?P<tool>[A-Za-z0-9_]+)#(?P<index>\d+)@')
+_WORKED = 'Worked in the sandbox for {{duration}}'
+#: [Claude] The error a call stopped by the tool budget ends with: it never ran.
+_NOT_RUN = 'budget_exceeded'
+
+
+def _call_key(stream: str, call_id: str) -> str:
+    """[Claude] A call's id as statuses name it: a subagent's prefixed with its stream."""
+    return call_id if stream == _ROOT_STREAM else f'{stream}:{call_id}'
 
 
 def _read(element: dict[str, Any]) -> bool:
@@ -1499,6 +1613,8 @@ class Citations:
                 'name': name,
                 'url': properties.get('source_url') or ref,
                 **({'provider': source['provider']} if source.get('provider') else {}),
+                # [Gradient] A note on a file the agent delivered opens that file, not the sources panel.
+                **({'delivered_file': source['delivered_file']} if source.get('delivered_file') else {}),
             },
             'document': [source['text']],
             'metadata': [
@@ -1577,6 +1693,13 @@ class AgentTurn:
         self.elements: dict[str, dict[str, Any]] = {}
         # [Claude] The calls shown as running, by call id: their tool's name and arguments.
         self.running: dict[str, tuple[str, dict[str, Any]]] = {}
+        # [Claude] The stream each shown call was made in.
+        self.call_streams: dict[str, str] = {}
+        # [Gradient] When each running rolled delegation (`_ROLLED`) started.
+        self.rolled_started: dict[str, float] = {}
+        # [Gradient] Its start as epoch seconds and the steps its subagent took, for the running line's clock.
+        self.rolled_since: dict[str, float] = {}
+        self.rolled_steps: dict[str, int] = {}
         # [Claude] Calls of the last model output, shown as running once its reasoning and text are out, so a
         # call's status never lands above the thoughts that led to it.
         self.pending_calls: list[dict] = []
@@ -1790,7 +1913,13 @@ class AgentTurn:
         added = []
         for element in elements:
             if _read(element) and element['id'] not in self.citations.sources:
-                source = self.citations.add(await _as_source(element, self.elements.get(element['ref'])))
+                whole = self.elements.get(element['ref'])
+                read = await _as_source(element, whole)
+                if whole is not None and whole.get('type') == sandbox_files.DELIVERED_FILE and self.thread_id:
+                    delivered = sandbox_files.delivered_files([whole], self.thread_id)
+                    if delivered:
+                        read['delivered_file'] = delivered[0]
+                source = self.citations.add(read)
                 if source:
                     added.append(source)
         return added
@@ -1841,17 +1970,25 @@ class AgentTurn:
         calls, self.pending_calls = self.pending_calls, []
         return await self.start_tools(calls)
 
-    async def start_tools(self, calls: list[dict]) -> list[dict[str, Any]]:
+    async def start_tools(self, calls: list[dict], stream: str = _ROOT_STREAM) -> list[dict[str, Any]]:
         """Show each call as running and anchor it in the content where it starts: the anchor ends the reasoning
         before it, so the call shows as the latest step while it runs. The frontend replaces a status by a later
-        one with the same `call_id`."""
+        one with the same `call_id`. [Claude] A subagent's calls are shown too, by an id that names their stream:
+        its model numbers its calls on its own."""
         anchors = []
         for call in calls:
             self.tool_calls += 1
             name, arguments = call['name'], call.get('arguments') or {}
-            self.running[call['id']] = (name, arguments)
+            call_id = _call_key(stream, call['id'])
+            self.running[call_id] = (name, arguments)
+            self.call_streams[call_id] = stream
             status = self.tool_status(name, arguments)
-            await self.emit('status', {**status, 'call_id': call['id'], 'done': False})
+            if name in _ROLLED and stream == _ROOT_STREAM:
+                self.rolled_started[call_id] = time.monotonic()
+                self.rolled_since[call_id] = time.time()
+                self.rolled_steps[call_id] = 0
+                status = {**status, 'started_at': self.rolled_since[call_id], 'steps': 0}
+            await self.emit('status', {**status, 'call_id': call_id, 'done': False})
             anchors.append(_marker(status))
         return anchors
 
@@ -1881,6 +2018,13 @@ class AgentTurn:
             return
         name, arguments = call
         status = self.tool_status(name, arguments, output)
+        started = self.rolled_started.pop(output['call_id'], None)
+        self.rolled_since.pop(output['call_id'], None)
+        self.rolled_steps.pop(output['call_id'], None)
+        if started is not None and output.get('error') is None:
+            dutch = (self.metadata.get('user_language') or '').lower().startswith('nl')
+            duration = _duration(time.monotonic() - started, dutch)
+            status = {**status, 'description': _WORKED, 'duration': duration}
         self.settling.append({**status, 'call_id': output['call_id'], 'done': True})
 
     async def settle(self) -> None:
@@ -1936,7 +2080,7 @@ class AgentTurn:
             if kind == 'argument':
                 value = arguments.get(rest)
                 if isinstance(value, list) and all(isinstance(item, str) for item in value):
-                    value = ', '.join(item for item in value if item.strip())
+                    value = _listed([item for item in value if item.strip()])
             elif kind == 'knowledge':
                 key = arguments.get(rest)
                 only = list(self.knowledge_names.values()) if len(self.knowledge_names) == 1 else [None]
@@ -1946,8 +2090,8 @@ class AgentTurn:
                 named = arguments.get(argument)
                 names = named if isinstance(named, list) else [named]
                 values = [_field(self.elements.get(name) or {}, field) for name in names if isinstance(name, str)]
-                value = ', '.join(
-                    str(item) for item in values if isinstance(item, str | int | float) and str(item).strip()
+                value = _listed(
+                    [str(item) for item in values if isinstance(item, str | int | float) and str(item).strip()]
                 )
             elif kind == 'output' and output is not None:
                 value = _from_output(rest, output.get('elements') or [])
@@ -1955,11 +2099,14 @@ class AgentTurn:
                 params[param] = str(value)
         return params
 
-    def stop_tools(self) -> None:
-        """[Claude] End the calls the tool budget stopped: they never get an output, and the model answers next,
-        so each shows its failed line."""
-        for call_id in [call_id for call_id in self.running if call_id != _COMPACTION]:
-            self.end_tool({'call_id': call_id, 'error': 'budget_exceeded'})
+    def stop_tools(self, stream: str = _ROOT_STREAM) -> None:
+        """[Claude] End the calls of `stream` the tool budget stopped: they never get an output, and the model
+        answers next, so each shows its failed line."""
+        stopped = [
+            call_id for call_id in self.running if call_id != _COMPACTION and self.call_streams.get(call_id) == stream
+        ]
+        for call_id in stopped:
+            self.end_tool({'call_id': call_id, 'error': _NOT_RUN})
 
     async def clear_tools(self) -> None:
         """Forget the calls still shown as running: a call that ended without an output shows no done line."""
@@ -1976,6 +2123,10 @@ class AgentTurn:
                 log.warning('Skipping mismatched attachment event (%s)', error.status)
                 continue
             files[file.id] = live_documents.chat_file(file)
+        await self.publish_files(files)
+
+    async def publish_files(self, files: dict[str, dict]) -> None:
+        """Add files, by id, to the message's files: stored on a local chat, and sent whole to the browser."""
         if not files:
             return
         chat_id, message_id = self.metadata.get('chat_id'), self.metadata.get('message_id')
@@ -2004,7 +2155,16 @@ class AgentTurn:
                 await self.emit('action_required', {'kind': 'connect', 'provider': element['provider']})
             if _read(element):
                 await self.show_source(element['id'])
+        await self.deliver(payload.get('elements') or [])
         self.end_tool(payload)
+
+    async def deliver(self, elements: list[dict[str, Any]]) -> None:
+        """[Gradient] Add the files the sandbox delivered to the message: references to objects of this turn's
+        thread, which a reload rebuilds from the same events (`chat_presentation`)."""
+        if not self.thread_id:
+            return
+        files = sandbox_files.delivered_files(elements, self.thread_id)
+        await self.publish_files({file['object_id']: file for file in files})
 
     async def show_source(self, source_id: str) -> None:
         """[Claude] Send a source once per turn, when a tool reads it or the answer cites it, so its `[N]` resolves
@@ -2159,8 +2319,6 @@ class AgentTurn:
         if event.event == 'delta':
             if event.data['text']:
                 await self.settle()
-            if event.data['text'] and not self.running:
-                await self.summarize()
             self.partial += event.data['text']
             text = self.shown(event.data['text'])
             return [_chunk({'content': text})] if text else []
@@ -2174,6 +2332,8 @@ class AgentTurn:
         if event.event == 'tool_output' and event.data.get('stream') == 'root':
             await self.record_output(payload)
             return []
+        if event.event in {'model_output', 'tool_output', 'budget_exceeded'}:
+            return await self.subagent_step(event)
         if event.event in {'calling', 'compaction'}:
             return await self.summary(event)
         if event.event == 'budget_exceeded' and event.data.get('stream') == 'root':
@@ -2183,6 +2343,48 @@ class AgentTurn:
             await self.clear_tools()
         if event.event in {'status', 'error'}:
             return await self.finish(event)
+        return []
+
+    async def subagent_step(self, event: ChatEvent) -> list[dict[str, Any]]:
+        """[Claude] Show a subagent's work while its call runs: each tool it calls, running, then done and anchored
+        in the content as its output lands, so the steps read in the order they happened, before the done line of
+        the call that started the subagent. Its answer is that call's output, not text of this message."""
+        stream, payload = event.data.get('stream') or '', event.data.get('payload') or {}
+        if (rolled := self.rolled_call(stream)) is not None:
+            return await self.roll(rolled, event.event, payload)
+        chunks: list[dict[str, Any]] = []
+        if event.event == 'model_output':
+            await self.settle()
+            chunks = await self.start_tools(payload.get('tool_calls', []), stream)
+        elif event.event == 'tool_output':
+            self.end_tool({**payload, 'call_id': _call_key(stream, payload.get('call_id') or '')})
+        else:
+            self.stop_tools(stream)
+        await self.settle()
+        return chunks
+
+    def rolled_call(self, stream: str) -> str | None:
+        """[Gradient] The running rolled delegation call a subagent stream belongs to, or None."""
+        match = _SUBAGENT.match(stream)
+        if match is None or match['tool'] not in _ROLLED:
+            return None
+        calls = [call_id for call_id in self.rolled_started if self.running.get(call_id, ('',))[0] == match['tool']]
+        if not calls:
+            return None
+        return calls[min(int(match['index']), len(calls) - 1)]
+
+    async def roll(self, call_id: str, kind: str, payload: dict) -> list[dict[str, Any]]:
+        """[Gradient] Show a rolled subagent's newest step under its delegation's own running line, as `step`; its
+        steps are not counted as calls and leave no line of their own, and the done line has no step."""
+        if kind != 'model_output':
+            return []
+        name, arguments = self.running[call_id]
+        running = self.tool_status(name, arguments)
+        for call in payload.get('tool_calls', []):
+            step = self.tool_status(call['name'], call.get('arguments') or {})
+            self.rolled_steps[call_id] = self.rolled_steps.get(call_id, 0) + 1
+            clock = {'started_at': self.rolled_since.get(call_id), 'steps': self.rolled_steps[call_id]}
+            await self.emit('status', {**running, **clock, 'step': step, 'call_id': call_id, 'done': False})
         return []
 
     async def asked_event(self, kind: str, frame: dict, payload: dict) -> None:
@@ -2455,8 +2657,8 @@ class AgentTurn:
             yield chunk
 
     async def summarize(self) -> None:
-        """[Claude] Settle the tools called since the last summary into the v1 closing line, which the frontend keeps
-        as the header of the tool list: once the answer starts, and at the end if more were called after it."""
+        """[Claude] Settle the tools the turn called into the v1 closing line, which the frontend keeps as the header
+        of the tool list: once, when the turn ends; text between tool calls is not its end."""
         if self.tool_calls == self.summarized:
             return
         self.summarized = self.tool_calls
@@ -2640,6 +2842,10 @@ async def _regenerated_input(
         tools.update(search_live_documents='off', list_live_folder='off', attach_live_document='off')
     if not await _live_mail_allowed():
         tools.update(search_mail='off', read_mail='off')
+    if not await _sandbox_offered():
+        tools.pop(sandbox_files.SANDBOX_TOOL, None)
+    elif sandbox_files.SANDBOX_TOOL in tools and not await _sandbox_allowed(user.id):
+        tools[sandbox_files.SANDBOX_TOOL] = 'off'
     # [Gradient] Revalidate the saved selection; consent remains the platform's live decision.
     selection = selected_tool_sources(value.pop('tool_source_ids', None))
     if selection:
@@ -2692,12 +2898,16 @@ async def _sent(
     skipped = skipped_folders + skipped + attachments.pop('skipped', []) + skipped_texts + skipped_more_texts
     if skipped:
         turn.left_out(skipped)
+    sandbox_offered = await _sandbox_offered()
     tools = _tools(
         metadata,
         await _web_search_allowed(metadata['user_id']),
         await _live_documents_allowed(),
         await _live_mail_allowed(),
+        sandbox_offered,
+        sandbox_offered and await _sandbox_allowed(metadata['user_id']),
     )
+    skills = await _skills(turn, tools)
     notes = attachments.pop('attachment_notes', []) + _skipped_notes(skipped)
     collection = {}
     references = any(entry.get('attached_by') or entry.get('source') for entry in metadata.get('files') or [])
@@ -2734,7 +2944,7 @@ async def _sent(
     selection = selected_tool_sources((metadata.get('features') or {}).get('tool_source_ids'))
     if selection:
         body['input']['tool_source_ids'] = selection
-    for key, value in (('images', images), ('texts', texts), ('chats', chats)):
+    for key, value in (('images', images), ('texts', texts), ('chats', chats), ('skills', skills)):
         if value:
             body['input'][key] = value
     if isinstance(model, str) and model:

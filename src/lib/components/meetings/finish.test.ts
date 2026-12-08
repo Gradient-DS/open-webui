@@ -36,7 +36,12 @@ describe('finish meeting', () => {
 			expect(url.searchParams.get('thread_id')).toBe('fictional-meeting');
 			expect(url.searchParams.get('name')).toBe(`meeting-${index + 1}.${index ? 'ogg' : 'webm'}`);
 			expect(init.method).toBe('POST');
-			expect(init.body).toBe(recordings[index]);
+			// A recording under one piece goes up whole: the same bytes and type, no continuation.
+			expect(url.searchParams.get('continues')).toBeNull();
+			expect((init.body as Blob).type).toBe(recordings[index].type);
+			expect(await (init.body as Blob).arrayBuffer()).toEqual(
+				await recordings[index].arrayBuffer()
+			);
 			expect(init.headers).toMatchObject({ authorization: 'Bearer fictional-token' });
 		}
 		expect(requests[2].url.pathname).toBe('/api/v1/meetings/fictional-meeting/inputs');

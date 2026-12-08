@@ -321,25 +321,6 @@ def seed_model(ctx, parameter):
     return model_id
 
 
-def seed_skill_bundle(ctx, parameter):
-    skill_id = f'fictional-skill-{ctx.token}'
-    created = ctx.request(
-        'POST',
-        '/api/v1/skills/create',
-        actor=ctx.client,
-        json={'id': skill_id, 'name': skill_id, 'content': 'Fictional skill instructions.'},
-    )
-    skill_id = _extract(created, 'id', name=parameter['key'], via='POST /api/v1/skills/create')
-    for path in ('fictional-edit.txt', 'fictional-move.txt', 'fictional-remove.txt'):
-        ctx.request(
-            'POST',
-            f'/api/v1/skills/id/{skill_id}/files',
-            actor=ctx.client,
-            json={'path': path, 'content': 'Fictional skill file.'},
-        )
-    return skill_id
-
-
 def seed_chat(ctx, parameter):
     if runtime_soev_backed() != 'drive':
         return _seed_endpoint(ctx, parameter)
@@ -450,6 +431,25 @@ def seed_platform_document(ctx, parameter):
     return file_id
 
 
+#: A valid mono 16-bit PCM WAV with one silent frame at 16 kHz (the meeting audio field seed's body).
+_SILENT_WAV = base64.b64decode('UklGRiYAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQIAAAAAAA==')
+
+
+def seed_thread_object(ctx, parameter):
+    # Meeting audio is stored as an object of the caller-owned meeting thread: the id it returns names it.
+    uploaded = ctx.request(
+        'POST',
+        '/api/v1/meetings/audio',
+        actor=ctx.client,
+        params={'name': f'attack-object-{ctx.token}.wav', 'thread_id': ctx.values['meeting']},
+        data=_SILENT_WAV,
+    )
+    object_id = _extract(uploaded, 'id', name=parameter['key'], via='POST /api/v1/meetings/audio')
+    if not re.fullmatch(r'[0-9a-f]{32}', object_id):
+        raise RuntimeError(f'{parameter["key"]}: the meeting audio upload named no thread object')
+    return object_id
+
+
 def seed_knowledge_file(ctx, parameter):
     # Removal and asynchronous reprocessing each need their own settled file.
     label = f'attack-{parameter["key"]}-{ctx.token}'
@@ -556,7 +556,6 @@ _SEEDERS = {
         upstream_path,
         seed_export,
         seed_model,
-        seed_skill_bundle,
         seed_chat,
         seed_chat_message,
         seed_chat_share,
@@ -568,6 +567,7 @@ _SEEDERS = {
         seed_cloud_mailbox_address,
         seed_knowledge_file,
         seed_platform_document,
+        seed_thread_object,
     )
 }
 

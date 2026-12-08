@@ -1,6 +1,6 @@
 # Derivation gaps measured from committed security/openapi.json using openapi-surface.
 # Phase 4b audited all 27 previously labelled untyped JSON write bodies.
-# 7 blind body operations remain: 5 JSON writes, no JSON reads, 2 multipart.
+# 8 blind body operations remain: 5 JSON writes, no JSON reads, 3 multipart.
 # The writes include typed boolean-only bodies and user/agent-defined maps
 # whose dynamic keys the derivation deliberately does not traverse.
 # Exact set equality in test_writable_fields.py rejects missing or stale waivers.
@@ -21,6 +21,10 @@ reason = "Multipart file upload: file contents are a different surface that the 
 [[waived]]
 id = "POST /api/v1/files/"
 reason = "Multipart file upload: file contents are a different surface that the hostile corpus does not model."
+
+[[waived]]
+id = "PUT /api/v1/models/id/{id}/skill-files"
+reason = "Multipart file upload: file contents are a different surface that the hostile corpus does not model. Its one string form field, path, is checked by utils/assistant_skill_bundles.py:validate_path before any platform request (test_assistant_skills.py covers traversal, separators, control characters and the reserved root names); the [[field]] control sends a real nested path."
 
 [[waived]]
 id = "POST /api/v1/users/user/variables/update"

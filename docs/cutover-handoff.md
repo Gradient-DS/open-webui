@@ -199,8 +199,6 @@ The extracted-text update route refuses platform documents with a translated 409
 because resubmitting their source id replaces their only original. Local-only
 files and sniffed image/video media keep the existing behavior.
 
-Skill replacement/deletion unlinks and removes an otherwise unused File in one
-database transaction. Physical bytes are purged only after commit and a fresh
-check that neither its link, File nor another File holding its path survives. An
-exception after a successful commit therefore never deletes linked bytes. Files
-with another chat, knowledge, assistant, folder or skill holding remain.
+Standalone skills are retired: migration `b7e19d4a6c82` deletes them and drops
+`skill_file`, leaving the File rows and bytes behind former skill files to their
+uploaders.

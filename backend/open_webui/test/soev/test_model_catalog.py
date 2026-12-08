@@ -20,7 +20,13 @@ GLM = {
     'open_weights': True,
     'license': 'MIT',
     'hosting': {'hosted_by': 'Nebul', 'region': 'NL', 'retention': 'zero-retention'},
-    'capabilities': {'tools': 'supported', 'vision': 'unsupported', 'audio': 'unknown', 'reasoning': 'supported'},
+    'capabilities': {
+        'tools': 'supported',
+        'vision': 'unsupported',
+        'audio': 'unknown',
+        'reasoning': 'supported',
+        'agentic': 'supported',
+    },
     'structured_output': 'native',
     'context_window': 1048576,
     'max_output_tokens': None,
@@ -38,7 +44,13 @@ GEMMA = {
     'open_weights': None,
     'license': None,
     'hosting': None,
-    'capabilities': {'tools': 'unknown', 'vision': 'supported', 'audio': 'unknown', 'reasoning': 'unknown'},
+    'capabilities': {
+        'tools': 'unknown',
+        'vision': 'supported',
+        'audio': 'unknown',
+        'reasoning': 'unknown',
+        'agentic': 'unsupported',
+    },
     'lifecycle': 'superseded',
     'replaced_by': 'glm-5-3',
     'default': False,
@@ -113,7 +125,8 @@ async def test_v2_base_models_are_the_catalog_mapping(v2: FakeSoevApi, connectio
     assert glm['name'] == 'glm-5-3' and glm['owned_by'] == 'soev'
     meta = glm['info']['meta']
     assert meta['description'] == 'Strong general model'
-    assert meta['capabilities'] == {'vision': False}
+    # The fixture's platform offers no sandbox, so no model gets Workspace.
+    assert meta['capabilities'] == {'vision': False, 'workspace': False}
     assert meta['soev']['description'] == GLM['description']
     assert meta['soev']['hosting'] == GLM['hosting']
     assert meta['soev']['capabilities'] == GLM['capabilities']
@@ -126,7 +139,7 @@ async def test_v2_base_models_are_the_catalog_mapping(v2: FakeSoevApi, connectio
     }
     assert gemma['name'] == 'gemma-4-31b'
     assert gemma['info']['meta']['description'] is None
-    assert gemma['info']['meta']['capabilities'] == {'vision': True}
+    assert gemma['info']['meta']['capabilities'] == {'vision': True, 'workspace': False}
     assert gemma['info']['meta']['soev']['replaced_by'] == 'glm-5-3'
 
 
@@ -134,7 +147,7 @@ async def test_v2_base_models_are_the_catalog_mapping(v2: FakeSoevApi, connectio
 async def test_unknown_vision_counts_as_off(v2: FakeSoevApi) -> None:
     v2.models = [{**GEMMA, 'capabilities': {**GEMMA['capabilities'], 'vision': 'unknown'}}]
     [model] = await model_catalog.base_models()
-    assert model['info']['meta']['capabilities'] == {'vision': False}
+    assert model['info']['meta']['capabilities'] == {'vision': False, 'workspace': False}
 
 
 @pytest.mark.asyncio
@@ -146,6 +159,26 @@ async def test_vision_needs_platform_image_admission(v2, platform_capabilities):
     platform_capabilities.add('images')
     models = await model_catalog.base_models()
     assert models[1]['info']['meta']['capabilities']['vision'] is True
+
+
+@pytest.mark.asyncio
+async def test_workspace_needs_an_agentic_model_and_the_platform_sandbox(v2, platform_capabilities):
+    models = await model_catalog.base_models()
+    assert [model['info']['meta']['capabilities']['workspace'] for model in models] == [False, False]
+    assert models[0]['info']['meta']['soev']['capabilities']['agentic'] == 'supported'
+    platform_capabilities.add('sandbox')
+    models = await model_catalog.base_models()
+    assert [model['info']['meta']['capabilities']['workspace'] for model in models] == [True, False]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('agentic', ['unknown', 'unsupported', None])
+async def test_a_model_that_is_not_agentic_never_gets_workspace(v2, platform_capabilities, agentic):
+    platform_capabilities.add('sandbox')
+    states = {key: value for key, value in GLM['capabilities'].items() if key != 'agentic'}
+    v2.models = [{**GLM, 'capabilities': states if agentic is None else {**states, 'agentic': agentic}}]
+    [model] = await model_catalog.base_models()
+    assert model['info']['meta']['capabilities']['workspace'] is False
 
 
 @pytest.mark.asyncio
@@ -168,12 +201,19 @@ async def test_stock_base_models_can_still_come_from_ollama(stock, connections: 
 
 
 @pytest.mark.asyncio
-async def test_catalog_meta_uses_console_content_and_assistants_keep_catalog_bases(v2: FakeSoevApi, all_models) -> None:
+async def test_catalog_meta_uses_console_content_and_assistants_keep_catalog_bases(
+    v2: FakeSoevApi, all_models, platform_capabilities
+) -> None:
+    platform_capabilities.add('sandbox')
     v2.product_config['values']['models.overrides'] = {
         'glm-5-3': {
             'name': 'Fictional console model',
-            'meta': {'description': 'Console text', 'capabilities': {'vision': True, 'citations': False}},
+            'meta': {
+                'description': 'Console text',
+                'capabilities': {'vision': True, 'workspace': True, 'citations': False},
+            },
         },
+        'gemma-4-31b': {'meta': {'capabilities': {'workspace': True}}},
     }
     rows, run = all_models
     rows.extend(
@@ -188,7 +228,9 @@ async def test_catalog_meta_uses_console_content_and_assistants_keep_catalog_bas
     assert models['glm-5-3']['name'] == 'Fictional console model'
     assert models['helper']['name'] == 'Admin helper'
     assert meta['description'] == 'Console text'
-    assert meta['capabilities'] == {'vision': False, 'citations': False}
+    # Overrides never switch on what the catalog leaves off: vision for GLM, Workspace for the model not agentic.
+    assert meta['capabilities'] == {'vision': False, 'workspace': True, 'citations': False}
+    assert models['gemma-4-31b']['info']['meta']['capabilities']['workspace'] is False
     assert meta['soev']['vendor'] == 'Zhipu AI'
     assert models['helper']['owned_by'] == 'soev'
     assert models['helper']['info']['base_model_id'] == 'glm-5-3'

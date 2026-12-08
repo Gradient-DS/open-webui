@@ -17,7 +17,6 @@ const chosen = composerPreferences({
 	documentWriterEnabled: true,
 	selectedToolIds: ['tool'],
 	selectedToolSourceIds: ['00000000-0000-4000-8000-000000000001'],
-	selectedSkillIds: ['skill'],
 	selectedFilterIds: ['filter']
 });
 

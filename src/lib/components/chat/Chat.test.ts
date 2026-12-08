@@ -30,6 +30,8 @@ function callback(name: string, state: Record<string, any>) {
 	state.createMessagesList ??= (history: any) => Object.values(history.messages);
 	state.updateLastReadAt ??= vi.fn();
 	state.$temporaryChatEnabled ??= false;
+	state.workspaceEnabled ??= false;
+	if (name !== 'chatFeatures') state.chatFeatures ??= callback('chatFeatures', state);
 
 	let expression: ts.Node | undefined;
 	const visit = (node: ts.Node) => {
@@ -320,6 +322,9 @@ const chatOpenState = (): Record<string, any> => ({
 	$chatId: 'thread',
 	chatIdProp: 'thread',
 	chatId: { set: vi.fn() },
+	assistantDefaultModelBlocked: { set: vi.fn() },
+	$activeAssistant: null,
+	lastSavedWorkspace: false,
 	$config: { features: { enable_v2_threads: true } },
 	$temporaryChatEnabled: false,
 	noteChatDebug: vi.fn(),
@@ -602,7 +607,7 @@ it.each([2, 21])(
 			content: 'Same question',
 			files,
 			model: 'original-model',
-			features,
+			features: { ...features, workspace: false },
 			regenerate_from: { thread_id: 'thread', position }
 		});
 		expect(state.goto).not.toHaveBeenCalled();
@@ -619,7 +624,10 @@ it.each([2, 21])(
 			sendMessage: vi.fn()
 		});
 		await callback('replayThreadInput', state)(replay);
-		expect(state.restoreComposerPreferences).toHaveBeenCalledExactlyOnceWith(features);
+		expect(state.restoreComposerPreferences).toHaveBeenCalledExactlyOnceWith({
+			...features,
+			workspace: false
+		});
 		expect(state.selectedModels).toEqual(['original-model']);
 		expect(state.history.messages['new-input']).toMatchObject({
 			content: 'Same question',
@@ -791,7 +799,9 @@ it('edits a user input by forking before it and replaying edited text with origi
 
 it('opens with the current projection and owner versions in one request', async () => {
 	const state = chatOpenState();
-	const items = [{ thread_id: 'latest', parent_thread: null, parent_position: null, version_kind: null }];
+	const items = [
+		{ thread_id: 'latest', parent_thread: null, parent_position: null, version_kind: null }
+	];
 	const page = { ...projection([1, 2], null), thread_id: 'latest', versions: items };
 	const versions = vi.fn();
 	Object.assign(state, {
@@ -838,7 +848,12 @@ it('does not fetch versions for reader projections', async () => {
 it('ignores a delayed bundled projection and versions after navigation', async () => {
 	let resolvePage!: (value: unknown) => void;
 	const state = chatOpenState();
-	state.loadThreadProjection = vi.fn(() => new Promise((resolve) => { resolvePage = resolve; }));
+	state.loadThreadProjection = vi.fn(
+		() =>
+			new Promise((resolve) => {
+				resolvePage = resolve;
+			})
+	);
 	const pending = callback('loadChat', state)();
 	state.$chatId = 'another';
 	state.chatIdProp = 'another';

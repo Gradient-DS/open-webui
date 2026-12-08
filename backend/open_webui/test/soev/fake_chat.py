@@ -264,14 +264,16 @@ class FakeChatApi:
         answer = f'Answer: {body["input"]["text"]}' if 'text' in body['input'] else 'Answered.'
         turn = self.turns.pop(0) if self.turns else [('model_output', {'content': answer})]
         state = self.terminal_state
-        for kind, payload in turn:
+        for scripted, payload in turn:
+            # [Claude] `kind@stream` records an event in a subagent's stream.
+            kind, _, stream = scripted.partition('@')
             if kind == 'state':
                 # The state the run leaves the thread in, for this turn alone.
                 state = payload['state']
             elif kind in {'delta', 'reasoning_delta', 'citation', 'error'}:
                 recorded.append((kind, payload))
             else:
-                event = frame(kind, len(thread['events']) + 1, payload)
+                event = frame(kind, len(thread['events']) + 1, payload, stream=stream or 'root')
                 thread['events'].append(event)
                 recorded.append((kind, event))
         thread['state'] = state

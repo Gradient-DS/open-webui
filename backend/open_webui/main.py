@@ -54,8 +54,6 @@ from open_webui.config import (
     ENABLE_DATA_EXPORT,
     # [Gradient] export formats
     ENABLE_DOCX_EXPORT,
-    # [Gradient] Skills
-    ENABLE_SKILL_EXECUTION,
     # OpenAI
     ENV,
     # [Gradient] Feature Flags (SaaS Tier Control) — env-only module vars
@@ -76,9 +74,6 @@ from open_webui.config import (
     FEATURE_PROMPTS,
     FEATURE_READ_ALOUD,
     FEATURE_REFERENCE_CHATS,
-    FEATURE_SIMPLE_ASSISTANT_BUILDER,
-    FEATURE_SKILL_FILES,
-    FEATURE_SKILLS,
     FEATURE_STRICT_DATA_SEPARATION,
     FEATURE_SYSTEM_PROMPT,
     FEATURE_TEMPORARY_CHAT,
@@ -86,6 +81,8 @@ from open_webui.config import (
     FEATURE_USER_DEMOGRAPHICS,
     FEATURE_VOICE,
     FEATURE_VOICE_CALL,
+    MEETING_DEFAULT_LANGUAGE,
+    MEETING_MAX_MINUTES,
     FRONTEND_BUILD_DIR,
     IFRAME_CSP,
     # [Gradient] typed-KB file limit
@@ -173,6 +170,7 @@ from open_webui.models.users import Users
 from open_webui.routers import (
     agent_threads,
     analytics,
+    assistant_skill_files,  # [Gradient] An assistant's skill folder.
     audio,
     auths,
     automations,
@@ -199,8 +197,6 @@ from open_webui.routers import (
     prompts,
     retrieval,
     scim,
-    skill_files,
-    skills,
     tasks,
     terminals,
     tools,
@@ -219,7 +215,7 @@ from open_webui.socket.main import (
 from open_webui.socket.main import (
     app as socket_app,
 )
-from open_webui.soev import capabilities, model_catalog, sessions, system_prompt
+from open_webui.soev import capabilities, model_catalog, sandbox_files, sessions, system_prompt
 from open_webui.soev import threads as soev_threads
 from open_webui.soev.acting import install
 from open_webui.soev.availability import SoevNotConfigured
@@ -447,7 +443,7 @@ async def lifespan(app: FastAPI):
     start_logger()
     # [Gradient] Stamp service/version/tenant onto every log record. Rides in
     # loguru's `extra`, which the sink already serialises — no change to
-    # utils/logger.py. See soev-docs/architecture/logging.md.
+    # utils/logger.py. See soev-wiki-docs/docs/internal/platform/architecture/logging.md.
     install_log_context()
 
     if RESET_CONFIG_ON_START:
@@ -953,6 +949,7 @@ app.include_router(notes.router, prefix='/api/v1/notes', tags=['notes'])
 
 
 app.include_router(models.router, prefix='/api/v1/models', tags=['models'])
+app.include_router(assistant_skill_files.router, prefix='/api/v1/models', tags=['models'])  # [Gradient]
 app.include_router(knowledge.router, prefix='/api/v1/knowledge', tags=['knowledge'])
 app.include_router(integrations.router, prefix='/api/v1/integrations', tags=['integrations'])
 app.include_router(prompts.router, prefix='/api/v1/prompts', tags=['prompts'])
@@ -961,8 +958,6 @@ app.include_router(
     prefix='/api/v1/tools',
     tags=['tools'],
 )
-app.include_router(skills.router, prefix='/api/v1/skills', tags=['skills'])
-app.include_router(skill_files.router, prefix='/api/v1/skills', tags=['skills'])
 
 app.include_router(memories.router, prefix='/api/v1/memories', tags=['memories'])
 app.include_router(folders.router, prefix='/api/v1/folders', tags=['folders'])
@@ -1175,6 +1170,9 @@ async def chat_completion(
 
         # Read before the fallback below can rebind model to a different one.
         model_capabilities = ((model.get('info') or {}).get('meta') or {}).get('capabilities') or {}
+        # [Gradient] The Workspace switch reaches the turn only for a model that can work in the sandbox; whether the
+        # platform offers one is checked where the turn's tools are built (utils/agent_v2.py).
+        form_data['features'] = sandbox_files.switched_on(form_data.get('features') or {}, model_capabilities)
 
         # Model params: global defaults as base, per-model overrides win
         default_model_params = copy.deepcopy(await Config.get('models.default_params', {}) or {})
@@ -2245,6 +2243,7 @@ async def get_app_config(request: Request):
         'onedrive.enable',
         'live_documents.enable',
         'live_mail.enable',
+        'sandbox.enable',
         'memories.enable',
         'ui.default_models',
         'ui.default_pinned_models',
@@ -2389,23 +2388,20 @@ async def get_app_config(request: Request):
                     'feature_changelog': await feature_enabled('changelog', FEATURE_CHANGELOG),
                     'feature_meetings': await feature_enabled('meetings', FEATURE_MEETINGS)
                     and await capabilities.has(capabilities.MEETINGS),
+                    'meeting_default_language': MEETING_DEFAULT_LANGUAGE,  # [Gradient]
+                    'meeting_max_minutes': MEETING_MAX_MINUTES,  # [Gradient]
                     'feature_system_prompt': await feature_enabled('system_prompt', FEATURE_SYSTEM_PROMPT),
                     'feature_models': await feature_enabled('models', FEATURE_MODELS),
                     'feature_model_meters': await feature_enabled('model_meters', FEATURE_MODEL_METERS),
                     'feature_knowledge': await feature_enabled('knowledge', FEATURE_KNOWLEDGE),
                     'feature_prompts': await feature_enabled('prompts', FEATURE_PROMPTS),
                     'feature_tools': False,
-                    'feature_skills': await feature_enabled('skills', FEATURE_SKILLS),
-                    'feature_skill_files': await feature_enabled('skill_files', FEATURE_SKILL_FILES),
-                    'enable_skill_execution': ENABLE_SKILL_EXECUTION,
+                    'feature_skills': False,
                     'feature_chat_controls_sections': await feature_enabled(
                         'chat_controls_sections', FEATURE_CHAT_CONTROLS_SECTIONS
                     ),
                     'feature_webpage_url': False,
                     'feature_reference_chats': await feature_enabled('reference_chats', FEATURE_REFERENCE_CHATS),
-                    'feature_simple_assistant_builder': await feature_enabled(
-                        'simple_assistant_builder', FEATURE_SIMPLE_ASSISTANT_BUILDER
-                    ),
                     'feature_input_menu': await feature_enabled('input_menu', FEATURE_INPUT_MENU),
                     'feature_temporary_chat': await feature_enabled('temporary_chat', FEATURE_TEMPORARY_CHAT)
                     and not soev_threads.enabled(),
@@ -2439,6 +2435,11 @@ async def get_app_config(request: Request):
                     'enable_live_documents': AGENT_API_ENABLED
                     and config.get('live_documents.enable')
                     and await capabilities.has(capabilities.LIVE_DOCUMENTS),
+                    # [Gradient] The platform offers the agent's sandbox and the tenant switched it on; each
+                    # person's use is decided per turn.
+                    'enable_sandbox': AGENT_API_ENABLED
+                    and config.get('sandbox.enable')
+                    and await capabilities.has(capabilities.SANDBOX),
                     'feature_agent_api_enabled': AGENT_API_ENABLED,  # [Gradient]
                     'enable_welcome_message': config.get('ui.enable_welcome_message'),  # [Gradient]
                     'whats_new_models': WHATS_NEW_MODELS,  # [Gradient]
