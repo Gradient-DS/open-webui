@@ -306,3 +306,42 @@ def test_a_dot_segment_meeting_id_never_reaches_soev_api(monkeypatch, meeting_id
     assert client.post(f'/api/v1/meetings/{meeting_id}/inputs', json={'input': {'type': 'retry'}}).status_code == 404
     assert client.delete(f'/api/v1/meetings/{meeting_id}').status_code == 404
     assert fake.calls == []
+
+
+def _meeting_model(monkeypatch, chosen: str, listed: list[str]):
+    from open_webui.routers import meetings
+
+    async def configured(key, default=None):
+        return chosen if key == meetings.MODEL else default
+
+    async def catalog():
+        return [{'id': model_id} for model_id in listed]
+
+    monkeypatch.setattr(meetings.Config, 'get', configured)
+    monkeypatch.setattr(meetings.model_catalog, 'catalog', catalog)
+
+
+def test_inputs_run_on_the_admins_meeting_model(monkeypatch):
+    """[Gradient] The admin's meeting model goes with every input, so summaries do not run on the chat default."""
+    _meeting_model(monkeypatch, 'mistralai/mistral-large', ['google/gemma', 'mistralai/mistral-large'])
+    fake = FakeSoev()
+    client = _client(monkeypatch, fake)
+    start = {'type': 'start', 'consent': {'text_version': '2026-12-08', 'at': 'now'}}
+    assert client.post('/api/v1/meetings', json={'input': start}).status_code == 201
+    action = {'type': 'action', 'kind': 'summary'}
+    assert client.post('/api/v1/meetings/thr-1/inputs', json={'input': action}).status_code == 202
+    assert [call[3] for call in fake.calls] == [
+        {'agent': 'meeting', 'input': start, 'model': 'mistralai/mistral-large'},
+        {'input': action, 'model': 'mistralai/mistral-large'},
+    ]
+
+
+@pytest.mark.parametrize(('chosen', 'listed'), [('', ['google/gemma']), ('gone/model', ['google/gemma'])])
+def test_without_a_listed_meeting_model_inputs_use_the_chat_default(monkeypatch, chosen, listed):
+    """[Gradient] An empty choice, or a model the catalog no longer lists, sends no model: soev-api's default runs."""
+    _meeting_model(monkeypatch, chosen, listed)
+    fake = FakeSoev()
+    client = _client(monkeypatch, fake)
+    action = {'type': 'action', 'kind': 'summary'}
+    assert client.post('/api/v1/meetings/thr-1/inputs', json={'input': action}).status_code == 202
+    assert fake.calls[0][3] == {'input': action}

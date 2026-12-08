@@ -10,10 +10,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from open_webui.soev import capabilities, identity
+from open_webui.models.config import Config
+from open_webui.soev import capabilities, identity, model_catalog
 from open_webui.soev.availability import ensure_configured
 from open_webui.soev.client import ChatEvent, SoevApiError, SoevClient
-from open_webui.soev.meetings import MeetingUnavailable, latest_state, thread_path
+from open_webui.soev.meetings import MODEL, MeetingUnavailable, latest_state, thread_path
 from open_webui.utils.auth import get_verified_user
 from open_webui.utils.features import is_feature_enabled
 from pydantic import BaseModel, ConfigDict, JsonValue
@@ -75,6 +76,14 @@ def _thread(meeting_id: str, suffix: str = '') -> str:
         raise HTTPException(status_code=404, detail='Meeting not found') from None
 
 
+async def _with_model(body: dict) -> dict:
+    """The input body with the admin's meeting model, while the catalog still lists it; else soev-api's default."""
+    chosen = (await Config.get(MODEL) or '').strip()
+    if chosen and any(entry['id'] == chosen for entry in await model_catalog.catalog()):
+        return {**body, 'model': chosen}
+    return body
+
+
 async def _submit(soev: Caller, path: str, body: dict, *, thread_id: str | None = None) -> str:
     """Hand one input to the agent and return once it is accepted; the turn runs on without us."""
     stream = soev.client.chat_stream(path, body, as_user=soev.ref, thread_id=thread_id)
@@ -117,7 +126,7 @@ async def list_meetings(
 
 @router.post('', status_code=201)
 async def start_meeting(body: MeetingInput, soev: Soev):
-    thread_id = await _submit(soev, '/v1/chat/threads', {'agent': AGENT, 'input': body.input})
+    thread_id = await _submit(soev, '/v1/chat/threads', await _with_model({'agent': AGENT, 'input': body.input}))
     return {'id': thread_id}
 
 
@@ -159,7 +168,7 @@ async def get_meeting(meeting_id: MeetingId, soev: Soev):
 
 @router.post('/{meeting_id}/inputs', status_code=202)
 async def send_input(meeting_id: MeetingId, body: MeetingInput, request: Request, soev: Soev):
-    path, payload = _thread(meeting_id, '/inputs'), {'input': body.input}
+    path, payload = _thread(meeting_id, '/inputs'), await _with_model({'input': body.input})
     if 'text/event-stream' not in request.headers.get('accept', ''):
         await _submit(soev, path, payload, thread_id=meeting_id)
         return {'id': meeting_id}

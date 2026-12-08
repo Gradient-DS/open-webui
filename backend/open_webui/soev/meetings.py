@@ -20,6 +20,10 @@ MEETING_TEXT_PREFIX = 'meeting-'
 OUTPUT_TITLES = {'summary': 'Samenvatting', 'minutes': 'Notulen', 'actions': 'Actiepunten'}
 
 
+#: The admin's choice of catalog model for meeting inputs; empty leaves it to the chat default.
+MODEL = 'meetings.model'
+
+
 class MeetingUnavailable(Exception):
     """The meeting is gone, not the user's, or has no snapshot yet."""
 

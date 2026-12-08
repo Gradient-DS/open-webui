@@ -29,7 +29,53 @@ export type MeetingInput =
 	| { type: 'retry' }
 	| { type: 'rename_speaker'; label: string; name: string }
 	| { type: 'set_title'; title: string }
-	| { type: 'action'; kind: OutputKind; template_id: string | null };
+	| { type: 'action'; kind: OutputKind; template_id: string | null }
+	| { type: 'prompt'; name: string; prompt: string }
+	| { type: 'remove_prompt'; id: string };
+
+/** The agent's limits on the user's own prompts (contract `Prompt`, `MAX_PROMPT_OUTPUTS`). */
+export const PROMPT_LIMITS = { name: 60, prompt: 4000, outputs: 10 } as const;
+
+/** A prompt the user keeps for every meeting (user settings `ui.meetingPrompts`). */
+export type SavedPrompt = { id: string; name: string; prompt: string; added_at: string };
+
+const samePrompt = (a: { name: string; prompt: string }, b: { name: string; prompt: string }) =>
+	a.name === b.name && a.prompt === b.prompt;
+
+/**
+ * The saved prompts a meeting answers by itself: those saved before its recording ended that it
+ * has no answer to yet, within the agent's limit. An older meeting opened later runs none.
+ */
+export const promptsToRun = (
+	saved: readonly SavedPrompt[],
+	state: MeetingState | null
+): SavedPrompt[] => {
+	const ended = Date.parse(state?.ended_at ?? state?.started_at ?? '');
+	if (!Number.isFinite(ended)) return [];
+	const answered = state?.outputs?.prompts ?? [];
+	return saved
+		.filter((entry) => Date.parse(entry.added_at) <= ended)
+		.filter((entry) => !answered.some((output) => samePrompt(output, entry)))
+		.slice(0, Math.max(0, PROMPT_LIMITS.outputs - answered.length));
+};
+
+/** The saved prompts with this one added; one already saved, or past the limit, changes nothing. */
+export const withSavedPrompt = (
+	saved: readonly SavedPrompt[],
+	entry: { name: string; prompt: string },
+	now: Date,
+	id: string
+): SavedPrompt[] => {
+	if (saved.some((other) => samePrompt(other, entry)) || saved.length >= PROMPT_LIMITS.outputs)
+		return [...saved];
+	return [...saved, { id, name: entry.name, prompt: entry.prompt, added_at: now.toISOString() }];
+};
+
+/** The saved prompts without the one that wrote `output`. */
+export const withoutSavedPrompt = (
+	saved: readonly SavedPrompt[],
+	output: { name: string; prompt: string }
+): SavedPrompt[] => saved.filter((entry) => !samePrompt(entry, output));
 
 export type Speaker = {
 	label: string;
@@ -53,9 +99,14 @@ export type ActionItem = {
 	quote?: string | null;
 };
 
+/** The answer to one of the user's own prompts, kept by the agent in the order asked. */
+export type PromptOutput = { id: string; name: string; prompt: string; markdown: string };
+
 export type MeetingState = {
 	status: MeetingStatus;
 	title?: string | null;
+	/** The agent wrote `title` from the transcript; a `set_title` makes it the user's. */
+	title_suggested?: boolean;
 	language?: string | null;
 	consent?: { text_version: string; at: string } | null;
 	live?: { seq: number; text: string }[];
@@ -64,11 +115,13 @@ export type MeetingState = {
 		summary?: null | { markdown: string };
 		minutes?: null | { markdown: string };
 		actions?: null | { items: ActionItem[] };
+		prompts?: PromptOutput[];
 	};
 	error?: null | { stage: 'chunk' | 'finish' | 'action'; message: string; retryable: boolean };
 	audio_retained?: boolean;
 	usage?: { audio_seconds?: number; stt_output_tokens?: number };
-	pending_action?: OutputKind | null;
+	/** The output being written; `prompt` is an answer to the user's own prompt. */
+	pending_action?: OutputKind | 'prompt' | null;
 	/** While a finish runs: transcribing the recording, then cleaning it up and naming speakers. */
 	finishing?: 'transcribing' | 'cleaning' | null;
 	started_at?: string | null;

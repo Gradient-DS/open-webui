@@ -255,6 +255,8 @@ type OllamaModelDetails = {
 
 type Settings = {
 	composerTools?: import('$lib/utils/composerPreferences').ComposerPreferences;
+	/** [Gradient] Vergadering: the user's own prompts, run for every new meeting. */
+	meetingPrompts?: import('$lib/components/meetings/meeting').SavedPrompt[];
 	pinnedModels?: string[];
 	pinnedInputItems?: string[];
 	toolServers?: never[];

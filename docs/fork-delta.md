@@ -452,6 +452,18 @@ limit stops as the stop button does: the recording is sent and transcribed.
 Set it within what the tenant's transcription model takes in one call: at the
 recorder's 96 kbit/s, 120 minutes are about 86 MB.
 
+Meeting inputs run on the catalog model an admin picks under Admin > Settings >
+Meetings (`meetings.model`, PersistentConfig; env `MEETING_MODEL`, Helm
+`meetingModel`, default empty). The router sends it as `model` with every input
+(`_with_model` in `routers/meetings.py`) while soev-api's catalog still lists it;
+empty, or a model the catalog dropped, sends none, so soev-api's chat default
+runs. The admin routes are `GET/POST /api/v1/configs/meetings`.
+
+A meeting started without a title gets one from the agent once it is
+transcribed (`title_suggested` in the snapshot). soev-api takes a thread's list
+title from inputs only, so the meeting page confirms the suggestion with
+`set_title`, once, which also clears the marker.
+
 Frontend, all fork-owned: `src/routes/(app)/meetings/`,
 `src/lib/components/meetings/` (consent and source choice, recorder, view, list,
 sidebar entry, export), `src/lib/apis/meetings/`. The list and the meeting
