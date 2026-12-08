@@ -413,7 +413,13 @@ async def test_composer_features_persist_without_overwriting_other_preferences(d
             'preferences': {'tags': ['saved'], 'fallback': True},
         },
     )
-    features = {'web_search': False, 'document_writer': True, 'workspace': True, 'tool_ids': []}
+    features = {
+        'web_search': False,
+        'document_writer': True,
+        'workspace': True,
+        'tool_ids': [],
+        'tool_source_ids': ['00000000-0000-4000-8000-000000000001'],
+    }
     response = await dark_api.browser.post('/api/v1/chats/fictional-chat', json={'features': features})
     assert response.status_code == 200, response.text
     assert response.json()['preferences'] == {'tags': ['saved'], 'fallback': True, 'features': features}

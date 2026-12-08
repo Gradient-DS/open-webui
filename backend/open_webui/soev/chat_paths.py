@@ -45,6 +45,7 @@ class ComposerFeatures(BaseModel):
     live_documents: Literal['off', 'auto', 'required'] | None = None
     live_mail: Literal['off', 'auto', 'required'] | None = None
     tool_ids: list[str] | None = None
+    tool_source_ids: list[str] | None = None  # the chat's external connections, revalidated on every turn
     skill_ids: list[str] | None = None
     filter_ids: list[str] | None = None
 
