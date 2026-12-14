@@ -80,7 +80,13 @@ TOOL_STATUS_CACHE: dict[str, Any] = {'expires_at': 0.0, 'statuses': {}}
 _ACCEPTED: dict[str, Any] = {}
 # [Claude] Upstream statuses the user can act on, passed through; any other failure maps by code, else 502.
 _USER_STATUSES = frozenset({403, 404, 409, 413, 415, 422, 429})
-_CODE_STATUSES = {'invalid_field': 422, 'not_found': 404, 'thread_active': 409, 'service_unavailable': 503}
+_CODE_STATUSES = {
+    'invalid_field': 422,
+    'not_found': 404,
+    'thread_active': 409,
+    'service_unavailable': 503,
+    'unanswered': 503,
+}
 
 
 async def _tool_statuses(client: SoevClient) -> dict[str, dict[str, Any]]:
@@ -1287,6 +1293,7 @@ _ERRORS = {
         'invalid_field': 'The agent could not accept this input or collection selection.',
         'service_unavailable': 'The agent service is unavailable. Please try again.',
         'failed': 'The agent stopped because a step failed.',
+        'unanswered': 'The agent did not get an answer in time. Please try again.',
         'interrupted': 'The agent turn was interrupted and needs recovery.',
         'question_waiting': 'Answer the question above first: allow the action or not.',
         'question_closed': (
@@ -1300,6 +1307,7 @@ _ERRORS = {
         'invalid_field': 'De assistent kon deze invoer of kennisbankselectie niet accepteren.',
         'service_unavailable': 'De assistent is niet beschikbaar. Probeer het opnieuw.',
         'failed': 'De assistent is gestopt omdat een stap mislukte.',
+        'unanswered': 'De assistent kreeg niet op tijd antwoord. Probeer het opnieuw.',
         'interrupted': 'Het antwoord van de assistent is onderbroken en moet worden hersteld.',
         'question_waiting': 'Beantwoord eerst de vraag hierboven: sta de actie toe of niet.',
         'question_closed': (
@@ -1676,6 +1684,9 @@ class AgentTurn:
         self.position = 0
         self.input_position: int | None = None
         self.terminal = False
+        # [Claude] Whether the turn's root stream halted on a failure the same step may get past if tried again (a
+        # model call that got no answer in time, GRA-1011): the failed turn then asks the user to try again.
+        self.transient_failure = False
         self.citations = Citations()
         # [Claude] The source ids this turn already sent to the message's `sources`.
         self.shown_sources: set[str] = set()
@@ -2370,6 +2381,7 @@ class AgentTurn:
             return []
         if event.event == 'failure' and event.data.get('stream') == 'root':
             await self.clear_tools()
+            self.transient_failure = payload.get('transient') is True
         if event.event in {'status', 'error'}:
             return await self.finish(event)
         return []
@@ -2573,7 +2585,7 @@ class AgentTurn:
                 )
             )
         elif state not in {*_ENDED, 'waiting'}:
-            code = state or 'service_unavailable'
+            code = 'unanswered' if state == 'failed' and self.transient_failure else state or 'service_unavailable'
             chunks.append(_error(code, language=language, diagnostics=self.fail(_http_status(code), code)))
         if self.usage:
             # [Claude] The OpenAI terminal usage chunk, which the middleware stores on the message as v1 does.

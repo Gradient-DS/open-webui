@@ -2325,6 +2325,26 @@ async def test_a_turn_failing_mid_stream_shows_the_error_and_logs_the_thread(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('language', ['en-US', 'nl-NL'])
+async def test_a_turn_whose_model_call_got_no_answer_asks_the_user_to_try_again(chat: Chat, language: str) -> None:
+    """GRA-1011: a model call that never started answering ends the turn as a transient failure, after its retry."""
+    failure = {'origin': 'llm', 'error': "TransientError: endpoint 'x' sent nothing within 60 s", 'transient': True}
+    chat.api.chat.turns = [[('failure', failure), ('state', {'state': 'failed'})]]
+    chunks = await chat.turn('question', 'a1', user_language=language)
+    assert chunks[-1] == agent_v2._error('unanswered', language=language, diagnostics={'status': 503})
+    assert ('opnieuw' if language == 'nl-NL' else 'try again') in chunks[-1]['error']['message']
+    assert 'sent nothing' not in json.dumps(chunks)
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_failed_for_good_keeps_the_failed_message(chat: Chat) -> None:
+    failure = {'origin': 'tools', 'error': 'ValueError: bad element', 'transient': False}
+    chat.api.chat.turns = [[('failure', failure), ('state', {'state': 'failed'})]]
+    chunks = await chat.turn('question', 'a1')
+    assert chunks[-1] == agent_v2._error('failed', diagnostics={'status': 502})
+
+
+@pytest.mark.asyncio
 async def test_a_turn_failing_mid_stream_without_a_stream_is_an_http_error(chat: Chat) -> None:
     chat.api.chat.turns = [[('error', {'code': 'service_unavailable', 'detail': 'private'})]]
     response = await chat.response('question', 'a1', stream=False)
