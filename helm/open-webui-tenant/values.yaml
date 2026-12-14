@@ -736,8 +736,12 @@ soevApi:
     resources: {}
 liveDocuments:
   enabled: null  # Application default false; explicit false is rendered too.
+  startsOff: false  # OneDrive search, as liveMail.startsOff.
 liveMail:
   enabled: null  # Application default false; explicit false is rendered too.
+  # true: mail search starts off in every new chat and stays as the user sets it within that chat.
+  # false: a new chat starts with the user's last choice. An assistant's own setting wins.
+  startsOff: false
 webuiUrl: ""  # Public URL used for callbacks, e.g. https://client.soev.ai.
 
 # Only rendered when openWebui.config.vectorDb is pgvector. PGVECTOR_DB_URL
