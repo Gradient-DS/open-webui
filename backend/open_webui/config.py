@@ -1982,6 +1982,9 @@ USER_PERMISSIONS_SETTINGS_INTERFACE = os.getenv('USER_PERMISSIONS_SETTINGS_INTER
 # [Gradient] The workspace agent runs model-written code; a tenant opts in.
 USER_PERMISSIONS_FEATURES_WORKSPACE = os.environ.get('USER_PERMISSIONS_FEATURES_WORKSPACE', 'False').lower() == 'true'
 
+# [Gradient] On where the tenant has meetings; off limits them to groups that have the permission.
+USER_PERMISSIONS_FEATURES_MEETINGS = os.environ.get('USER_PERMISSIONS_FEATURES_MEETINGS', 'True').lower() == 'true'
+
 DEFAULT_USER_PERMISSIONS = {
     'workspace': {
         'models': USER_PERMISSIONS_WORKSPACE_MODELS_ACCESS,
@@ -2053,6 +2056,7 @@ DEFAULT_USER_PERMISSIONS = {
         # Chat features
         'web_search': USER_PERMISSIONS_FEATURES_WEB_SEARCH,
         'workspace': USER_PERMISSIONS_FEATURES_WORKSPACE,
+        'meetings': USER_PERMISSIONS_FEATURES_MEETINGS,
         'image_generation': USER_PERMISSIONS_FEATURES_IMAGE_GENERATION,
         'code_interpreter': USER_PERMISSIONS_FEATURES_CODE_INTERPRETER,
         'memories': USER_PERMISSIONS_FEATURES_MEMORIES,
@@ -2135,6 +2139,10 @@ ENABLE_ADMIN_EXPORT = os.getenv('ENABLE_ADMIN_EXPORT', 'True').lower() == 'true'
 ENABLE_ADMIN_WORKSPACE_CONTENT_ACCESS = os.getenv('ENABLE_ADMIN_WORKSPACE_CONTENT_ACCESS', 'True').lower() == 'true'
 
 BYPASS_ADMIN_ACCESS_CONTROL = os.getenv('BYPASS_ADMIN_ACCESS_CONTROL', 'False').lower() == 'true'
+
+# [Gradient] v2: catalog models follow the access an admin sets under Admin > Models. Off, every catalog
+# model is open to every user and stored grants are ignored.
+ENABLE_MODEL_ACCESS_GRANTS = os.environ.get('ENABLE_MODEL_ACCESS_GRANTS', 'False').lower() == 'true'
 
 ENABLE_ADMIN_ANALYTICS = os.getenv('ENABLE_ADMIN_ANALYTICS', 'True').lower() == 'true'
 

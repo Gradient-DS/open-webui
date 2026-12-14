@@ -118,8 +118,10 @@ def is_unconfigured(model: dict) -> bool:
 
 
 async def is_offered(model_id: str, role: str | None) -> bool:
-    """In v2 mode soev-api decides model access: every catalog model is open to every user and admin."""
-    if not is_v2() or role not in ('user', 'admin'):
+    """Whether the catalog alone opens this model in v2 mode, to every user and admin.
+
+    Never with ENABLE_MODEL_ACCESS_GRANTS: the model row's grants decide then, and a model without a row is closed."""
+    if not is_v2() or config.ENABLE_MODEL_ACCESS_GRANTS or role not in ('user', 'admin'):
         return False
     return any(entry['id'] == model_id for entry in await catalog())
 

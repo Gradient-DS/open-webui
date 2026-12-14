@@ -169,6 +169,8 @@ data:
   FEATURE_READ_ALOUD: {{ .Values.openWebui.config.featureReadAloud | quote }}
   FEATURE_CHANGELOG: {{ .Values.openWebui.config.featureChangelog | quote }}
   FEATURE_MEETINGS: {{ .Values.openWebui.config.featureMeetings | quote }}
+  USER_PERMISSIONS_FEATURES_MEETINGS: {{ .Values.openWebui.config.userPermissionsFeaturesMeetings | quote }}
+  ENABLE_MODEL_ACCESS_GRANTS: {{ .Values.openWebui.config.enableModelAccessGrants | quote }}
   MEETING_DEFAULT_LANGUAGE: {{ .Values.openWebui.config.meetingDefaultLanguage | quote }}
   MEETING_MAX_MINUTES: {{ .Values.openWebui.config.meetingMaxMinutes | quote }}
   MEETING_MODEL: {{ .Values.openWebui.config.meetingModel | default "" | quote }}

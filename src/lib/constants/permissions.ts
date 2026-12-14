@@ -72,6 +72,8 @@ export const DEFAULT_PERMISSIONS = {
 		council: true,
 		// [Gradient] Opt-in, as USER_PERMISSIONS_FEATURES_WORKSPACE.
 		workspace: false,
+		// [Gradient] Granted per group; the tenant default is USER_PERMISSIONS_FEATURES_MEETINGS.
+		meetings: false,
 		memories: true,
 		automations: false,
 		calendar: true,
