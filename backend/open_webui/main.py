@@ -49,7 +49,6 @@ from open_webui.config import (
     CORS_ALLOW_ORIGIN,
     DEFAULT_LOCALE,
     # Admin
-    ENABLE_AGENT_TRACE_DOWNLOAD,
     # [Gradient] GDPR data export
     ENABLE_DATA_EXPORT,
     # [Gradient] export formats
@@ -168,7 +167,6 @@ from open_webui.models.functions import Functions
 from open_webui.models.models import Models, normalize_model_tags
 from open_webui.models.users import Users
 from open_webui.routers import (
-    agent_threads,
     analytics,
     assistant_skill_files,  # [Gradient] An assistant's skill folder.
     audio,
@@ -989,9 +987,6 @@ app.include_router(feedback_report.router, prefix='/api/v1/feedback', tags=['fee
 # [Gradient] Vergadering: thin forward to soev-api, gated in-handler on FEATURE_MEETINGS.
 app.include_router(tool_sources.router, prefix='/api/v1/tool-sources', tags=['tool-sources'])  # [Gradient]
 app.include_router(meetings.router, prefix='/api/v1/meetings', tags=['meetings'])
-
-# [Gradient] Download a v2 agent thread's trace file from soev-api, as the caller.
-app.include_router(agent_threads.router, prefix='/api/v1/agent-threads', tags=['agent-threads'])
 
 
 ##################################
@@ -2414,7 +2409,6 @@ async def get_app_config(request: Request):
                     ),
                     'use_stylized_pdf_export': USE_STYLIZED_PDF_EXPORT,  # [Gradient]
                     'enable_docx_export': ENABLE_DOCX_EXPORT,  # [Gradient]
-                    'enable_agent_trace_download': ENABLE_AGENT_TRACE_DOWNLOAD,  # [Gradient]
                     'enable_google_drive_integration': config.get('google_drive.enable'),
                     'enable_onedrive_integration': config.get('onedrive.enable')
                     and await capabilities.has(capabilities.LIVE_DOCUMENTS),
