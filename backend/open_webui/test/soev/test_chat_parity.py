@@ -329,3 +329,40 @@ async def test_reload_uses_each_turns_requested_model_without_endpoint_catalog_f
     ]
     result = await present_projection(projected, raw)
     assert [m.content['model'] for m in result.messages] == [MODEL, other]
+
+
+@pytest.mark.asyncio
+async def test_a_reload_ends_a_tool_search_and_a_refused_call_on_their_found():
+    """[Claude] GRA-1006: a search and a refused call to a hidden tool are answered by a `found`, never a
+    `tool_output`; a reload shows them done, by OWUI's own labels, and needs no read of the whole thread."""
+    from open_webui.soev.chat_presentation import present_projection, unanswered
+    from open_webui.soev.threads import ProjectionPage
+    from open_webui.test.soev.test_threads import page
+
+    calls = [
+        {'id': 'c1', 'name': 'tool_search', 'arguments': {'query': 'zoning'}},
+        {'id': 'c2', 'name': 'zoning_rules', 'arguments': {'parcel': '12'}},
+        {'id': 'c3', 'name': 'zoning_rules', 'arguments': {'parcel': '12'}},
+    ]
+    projected = ProjectionPage.model_validate(page(8))
+    projected.messages[0].content = {'role': 'assistant', 'text': 'Wonen.', 'tool_calls': calls}
+    loaded = {'call_id': 'c1', 'tools': ['zoning_rules'], 'text': 'Loaded: zoning_rules.'}
+    refused = {'call_id': 'c2', 'tools': ['zoning_rules'], 'text': test_agent_v2.NOT_LOADED}
+    raw = [
+        {'position': 1, 'type': 'input', 'stream': 'root', 'payload': {}},
+        {'position': 2, 'type': 'model_output', 'stream': 'root', 'payload': {'tool_calls': calls[:1]}},
+        {'position': 3, 'type': 'found', 'stream': 'root', 'payload': loaded},
+        {'position': 4, 'type': 'model_output', 'stream': 'root', 'payload': {'tool_calls': calls[1:2]}},
+        {'position': 5, 'type': 'found', 'stream': 'root', 'payload': refused},
+        {'position': 6, 'type': 'model_output', 'stream': 'root', 'payload': {'tool_calls': calls[2:]}},
+        {'position': 7, 'type': 'tool_output', 'stream': 'root', 'payload': {'call_id': 'c3', 'text': 'Residential.'}},
+        {'position': 8, 'type': 'model_output', 'stream': 'root', 'payload': {'content': 'Wonen.'}},
+    ]
+    assert not unanswered(raw)
+    result = await present_projection(projected, raw)
+    shown = result.messages[0].content['statusHistory']
+    assert [(status['call_id'], status['action'], status['description'], status['done']) for status in shown] == [
+        ('c1', 'tool_search', 'Searched for tools', True),
+        ('c2', 'zoning_rules', 'Loaded the tool', True),
+        ('c3', 'zoning_rules', 'Ran {{tool}}', True),
+    ]

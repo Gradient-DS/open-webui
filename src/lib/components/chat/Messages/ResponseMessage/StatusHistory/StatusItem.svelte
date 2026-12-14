@@ -195,6 +195,17 @@
 					<!-- $i18n.t("Searching the web…") -->
 					<!-- $i18n.t("Searched the web") -->
 					<!-- $i18n.t("Read web pages") -->
+					<!-- [Claude] GRA-1006: the tool search and a refused call's answer (`found`), declared by
+					     soev-api and in _GENERIC, and soev-api's line for an outside tool source. -->
+					<!-- $i18n.t("Searching for tools...") -->
+					<!-- $i18n.t("Searched for tools") -->
+					<!-- $i18n.t("Could not search for tools") -->
+					<!-- $i18n.t("Loading the tool...") -->
+					<!-- $i18n.t("Loaded the tool") -->
+					<!-- $i18n.t("Could not load the tool") -->
+					<!-- $i18n.t("Reading the tool source...") -->
+					<!-- $i18n.t("Read the tool source") -->
+					<!-- $i18n.t("Could not read the tool source") -->
 					{#if status?.description}
 						{$i18n.t(
 							status.description,

@@ -461,7 +461,6 @@ type Config = {
 		enable_code_interpreter?: boolean;
 		enable_document_writer?: boolean;
 		enable_docx_export?: boolean;
-		enable_agent_trace_download?: boolean;
 		enable_code_execution?: boolean;
 		enable_feedback_report?: boolean;
 		websocket_heartbeat_interval?: number | null;
