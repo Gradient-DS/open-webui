@@ -260,7 +260,8 @@ both stay off unless the gate allows them. The Mail search menu/pin has independ
 saved composer state and consents to `outlook_mail` when switched on.
 With `LIVE_MAIL_STARTS_OFF=true` (Helm `liveMail.startsOff`, default false) it starts off in every new
 chat instead of following the user's last choice (`startingPreferences`); within a chat it stays as set, and
-an assistant that has mail search still starts with it on.
+an assistant that has mail search still starts with it on. `LIVE_DOCUMENTS_STARTS_OFF` (Helm
+`liveDocuments.startsOff`) does the same for OneDrive search.
 
 `utils/live-connections.ts` shares consent/prefetch across provider and family pairs.
 The proxy uses `/cloud-sync/connections/{id}/live/{family}` for `mail` or

@@ -25,13 +25,21 @@ describe('composer preferences', () => {
 		expect(startingPreferences(chosen)).toEqual(chosen);
 	});
 
-	it('only mail search starts off where the tenant wants it per chat', () => {
-		expect(startingPreferences(chosen, true)).toEqual({ ...chosen, liveMailState: 'off' });
+	it('mail and OneDrive search each start off where the tenant wants it per chat', () => {
+		expect(startingPreferences(chosen, { mail: true })).toEqual({
+			...chosen,
+			liveMailState: 'off'
+		});
+		expect(startingPreferences(chosen, { documents: true })).toEqual({
+			...chosen,
+			liveDocumentsState: 'off'
+		});
 	});
 
-	it('an opened chat keeps its own mail search, also where new chats start without it', () => {
+	it('an opened chat keeps its own mail and OneDrive search, also where new chats start without it', () => {
 		const features = composerFeatures(chosen);
 		expect(composerFromFeatures(features).liveMailState).toBe('auto');
+		expect(composerFromFeatures(features).liveDocumentsState).toBe('auto');
 	});
 
 	it.each(['Chat', 'Placeholder', 'MessageInput'])(

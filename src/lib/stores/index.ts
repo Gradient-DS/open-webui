@@ -469,6 +469,7 @@ type Config = {
 		enable_live_documents?: boolean;
 		enable_live_mail?: boolean;
 		live_mail_starts_off?: boolean;
+		live_documents_starts_off?: boolean;
 		feature_chat_controls_sections?: string[];
 		feature_skills?: boolean;
 		feature_builtin_tools?: boolean;
