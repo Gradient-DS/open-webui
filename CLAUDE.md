@@ -258,6 +258,9 @@ exposed as `features.enable_live_mail` only with `AGENT_API_ENABLED`. The `/api/
 config read includes the key. `features.live_mail` maps to `search_mail` and `read_mail`;
 both stay off unless the gate allows them. The Mail search menu/pin has independent
 saved composer state and consents to `outlook_mail` when switched on.
+With `LIVE_MAIL_STARTS_OFF=true` (Helm `liveMail.startsOff`, default false) it starts off in every new
+chat instead of following the user's last choice (`startingPreferences`); within a chat it stays as set, and
+an assistant that has mail search still starts with it on.
 
 `utils/live-connections.ts` shares consent/prefetch across provider and family pairs.
 The proxy uses `/cloud-sync/connections/{id}/live/{family}` for `mail` or

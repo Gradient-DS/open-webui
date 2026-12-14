@@ -95,6 +95,7 @@ from open_webui.config import (
     FEATURE_VOICE_CALL,
     FEATURE_READ_ALOUD,
     FEATURE_MEETINGS,
+    LIVE_MAIL_STARTS_OFF,
     MEETING_DEFAULT_LANGUAGE,
     MEETING_MAX_MINUTES,
     FEATURE_WEBPAGE_URL,
@@ -2903,6 +2904,7 @@ async def get_app_config(request: Request):
                     'enable_live_mail': AGENT_API_ENABLED
                     and config.get('live_mail.enable')
                     and await capabilities.has(capabilities.LIVE_MAIL),
+                    'live_mail_starts_off': LIVE_MAIL_STARTS_OFF,  # [Gradient]
                     'enable_live_documents': AGENT_API_ENABLED
                     and config.get('live_documents.enable')
                     and await capabilities.has(capabilities.LIVE_DOCUMENTS),

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parse } from 'svelte/compiler';
-import { composerPreferences, composerFeatures, composerFromFeatures } from './composerPreferences';
+import {
+	composerPreferences,
+	composerFeatures,
+	composerFromFeatures,
+	startingPreferences
+} from './composerPreferences';
 
 const chosen = composerPreferences({
 	webSearchEnabled: true,
@@ -16,6 +21,19 @@ const chosen = composerPreferences({
 });
 
 describe('composer preferences', () => {
+	it('a new chat starts with the last choices', () => {
+		expect(startingPreferences(chosen)).toEqual(chosen);
+	});
+
+	it('only mail search starts off where the tenant wants it per chat', () => {
+		expect(startingPreferences(chosen, true)).toEqual({ ...chosen, liveMailState: 'off' });
+	});
+
+	it('an opened chat keeps its own mail search, also where new chats start without it', () => {
+		const features = composerFeatures(chosen);
+		expect(composerFromFeatures(features).liveMailState).toBe('auto');
+	});
+
 	it.each(['Chat', 'Placeholder', 'MessageInput'])(
 		'%s forwards every saved preference in both directions on every composer surface',
 		(component) => {

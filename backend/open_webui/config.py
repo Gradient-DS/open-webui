@@ -2998,6 +2998,9 @@ FEATURE_CHANGELOG = os.environ.get('FEATURE_CHANGELOG', 'True').lower() == 'true
 # [Gradient] Vergadering (meeting assistant) page; also needs the meeting agent in the soev-api catalog.
 FEATURE_MEETINGS = os.environ.get('FEATURE_MEETINGS', 'True').lower() == 'true'
 
+# [Gradient] Mail search starts off in every new chat, whatever the user chose in the last one.
+LIVE_MAIL_STARTS_OFF = os.environ.get('LIVE_MAIL_STARTS_OFF', 'False').lower() == 'true'
+
 # [Gradient] The language the meeting start form preselects: auto (the transcription model
 # detects it), nl or en. Any other value falls back to auto.
 MEETING_DEFAULT_LANGUAGE = os.environ.get('MEETING_DEFAULT_LANGUAGE', 'auto').strip().lower()

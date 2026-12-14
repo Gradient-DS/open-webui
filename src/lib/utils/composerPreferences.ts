@@ -42,6 +42,17 @@ export function composerPreferences(
 	};
 }
 
+/**
+ * [Gradient] What a new chat without an assistant starts with: the user's last choices, with mail
+ * search off where the tenant wants it switched on per chat (`LIVE_MAIL_STARTS_OFF`).
+ */
+export function startingPreferences(
+	saved: Partial<ComposerPreferences> = {},
+	mailStartsOff = false
+): ComposerPreferences {
+	return composerPreferences(mailStartsOff ? { ...saved, liveMailState: 'off' } : saved);
+}
+
 export function composerFeatures(preferences: ComposerPreferences): Record<string, unknown> {
 	return Object.fromEntries(
 		Object.entries(featureKeys).map(([key, feature]) => [
