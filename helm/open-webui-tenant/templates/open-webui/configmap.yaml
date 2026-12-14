@@ -35,6 +35,8 @@ data:
   {{- if and (ne .Values.liveMail.enabled nil) (ne (toString .Values.liveMail.enabled) "") }}
   ENABLE_LIVE_MAIL: {{ .Values.liveMail.enabled | quote }}
   {{- end }}
+  LIVE_MAIL_STARTS_OFF: {{ .Values.liveMail.startsOff | quote }}
+  LIVE_DOCUMENTS_STARTS_OFF: {{ .Values.liveDocuments.startsOff | quote }}
   {{- with .Values.webuiUrl }}
   WEBUI_URL: {{ . | quote }}
   {{- end }}

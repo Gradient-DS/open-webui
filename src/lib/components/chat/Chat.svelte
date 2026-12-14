@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		composerPreferences,
+		startingPreferences,
 		composerFeatures,
 		composerFromFeatures,
 		type ComposerPreferences
@@ -409,6 +410,11 @@
 		if ($config?.features?.enable_live_documents) families.push('live_documents');
 		if ($config?.features?.enable_live_mail) families.push('mail');
 		if (families.length) prefetchLiveFamilies(localStorage.token, families);
+	};
+	// [Gradient] The tenant wants mail or OneDrive search switched on per chat; an assistant that has it still starts with it.
+	$: startsOff = {
+		mail: $config?.features?.live_mail_starts_off ?? false,
+		documents: $config?.features?.live_documents_starts_off ?? false
 	};
 	const setLiveState = (family: LiveFamily, state: LiveToolState) => {
 		if (family === 'mail') liveMailState = state;
@@ -1067,7 +1073,7 @@
 		chatFiles = [];
 		files = [];
 		composerInitialized = false;
-		restoreComposerPreferences(composerPreferences($settings.composerTools));
+		restoreComposerPreferences(startingPreferences($settings.composerTools, startsOff));
 		workspaceEnabled = false;
 		prompt = '';
 		messageInput?.setText('');
@@ -1201,7 +1207,7 @@
 		// functionalities, tools and filters are on, the rest off. The user's own saved
 		// choices (composerTools) start chats without an assistant.
 		if (!$activeAssistant && $settings.composerTools) {
-			restoreComposerPreferences(composerPreferences($settings.composerTools));
+			restoreComposerPreferences(startingPreferences($settings.composerTools, startsOff));
 			return;
 		}
 		settingDefaults = true;
@@ -1246,8 +1252,13 @@
 				// OneDrive and mail search start on only with a grant; without one the composer
 				// offers to connect instead. A grant still loading is applied when it arrives.
 				const documentsOffered =
-					Boolean($config?.features?.enable_live_documents) && starts('live_documents');
-				const mailOffered = Boolean($config?.features?.enable_live_mail) && starts('live_mail');
+					Boolean($config?.features?.enable_live_documents) &&
+					starts('live_documents') &&
+					(Boolean(assistantFeatureIds) || !startsOff.documents);
+				const mailOffered =
+					Boolean($config?.features?.enable_live_mail) &&
+					starts('live_mail') &&
+					(Boolean(assistantFeatureIds) || !startsOff.mail);
 				const documentsGranted = liveGranted($liveGrants, 'live_documents');
 				const mailGranted = liveGranted($liveGrants, 'mail');
 				liveDocumentsState = liveDefaultState(documentsOffered, documentsGranted);
