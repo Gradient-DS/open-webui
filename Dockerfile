@@ -45,7 +45,7 @@ ENV APP_BUILD_HASH=${BUILD_HASH}
 RUN npm run build
 
 ######## WebUI backend ########
-FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS base
+FROM python:3.11-slim-trixie@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS base
 
 # Use args
 ARG USE_CUDA
@@ -125,33 +125,14 @@ RUN echo -n 00000000-0000-0000-0000-000000000000 > $HOME/.cache/chroma/telemetry
 # Make sure the user has access to the app and root directory
 RUN chown -R $UID:$GID /app $HOME
 
-# Install common system dependencies
-# --only-upgrade on libcap2/libsystemd0/libudev1 pulls security-fixed versions
-# already published for bookworm (CVE-2026-4878, CVE-2026-29111) without
-# upgrading unrelated packages from the base image.
-# libgnutls30 added for: CVE-2026-33845 (CRITICAL DTLS DoS), CVE-2026-42010
-# (CRITICAL auth-bypass via NUL), CVE-2026-33846/CVE-2026-3833/CVE-2026-42009
-# (HIGH), all fixed in 3.7.9-2+deb12u7.
-# krb5 packages (libgssapi-krb5-2/libk5crypto3/libkrb5-3/libkrb5support0) added
-# for CVE-2026-40356 (HIGH krb5 DoS via integer underflow), fixed in
-# 1.20.1-2+deb12u5.
-# mariadb packages (libmariadb3/libmariadb-dev/mariadb-common) added for
-# CVE-2026-44172, CVE-2026-49261 (both CRITICAL), fixed in
-# 1:10.11.18-0+deb12u1.
-# mesa packages (libgl1-mesa-dri/libglx-mesa0/libglapi-mesa/libgbm1) added for
-# CVE-2026-40393 (CRITICAL), fixed in 22.3.6-1+deb12u2.
-# linux-libc-dev added for CVE-2026-53215 (CRITICAL), fixed in 6.1.176-1.
+# System dependencies of the slim image, kept small because every extra package brings its own CVEs.
+# No ffmpeg: audio upload, dictation and read-aloud conversion do not work in this build.
+# No compilers: every Python dependency installs from a wheel or, for langdetect, is pure Python.
+# libpango*, libharfbuzz-subset0: PDF export (weasyprint). pandoc: document import and export.
 RUN apt-get update && \
-    apt-get install --only-upgrade -y libcap2 libsystemd0 libudev1 libgnutls30 \
-    libgssapi-krb5-2 libk5crypto3 libkrb5-3 libkrb5support0 \
-    libmariadb3 libmariadb-dev mariadb-common \
-    libgl1-mesa-dri libglx-mesa0 libglapi-mesa libgbm1 linux-libc-dev && \
     apt-get install -y --no-install-recommends \
-    git build-essential pandoc gcc netcat-openbsd curl jq ca-certificates \
-    libmariadb-dev \
-    python3-dev linux-libc-dev \
-    ffmpeg libsm6 libxext6 zstd libmagic1 \
-    libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libcairo2 libffi-dev \
+    pandoc curl jq ca-certificates libmagic1t64 \
+    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # install python dependencies
@@ -167,7 +148,7 @@ RUN set -e; \
     pip3 install --no-cache-dir --upgrade "pip==26.3" "setuptools==84.0.0" "wheel==0.48.0"; \
     if [ "$USE_SLIM" = "true" ]; then \
     # Slim build: no torch, no local ML models — uses external APIs only
-    uv pip install --system -r requirements-slim.txt -c constraints-slim.txt --no-cache-dir; \
+    uv pip install --system --only-binary :all: --no-binary langdetect -r requirements-slim.txt -c constraints-slim.txt --no-cache-dir; \
     python -c "import os; import tiktoken; tiktoken.get_encoding(os.environ['TIKTOKEN_ENCODING_NAME'])"; \
     python -c "import nltk; nltk.download('punkt_tab')"; \
     elif [ "$USE_CUDA" = "true" ]; then \
