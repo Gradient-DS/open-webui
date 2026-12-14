@@ -73,6 +73,7 @@
 	// [Gradient] Fork admin tab migrated from the route host.
 	import AdminExternalAgents from '$lib/components/admin/Settings/ExternalAgents.svelte';
 	import AdminCouncil from '$lib/components/admin/Settings/Council.svelte';
+	import AdminMeetings from '$lib/components/admin/Settings/Meetings.svelte';
 
 	const i18n: Writable<I18n> = getContext('i18n');
 
@@ -193,6 +194,7 @@
 		'admin:web': 'Tools',
 		'admin:code-execution': 'Tools',
 		'admin:council': 'Tools',
+		'admin:meetings': 'AI',
 		'admin:pipelines': 'Tools',
 		'admin:db': 'Data'
 	};
@@ -834,6 +836,11 @@
 			]
 		},
 		{
+			id: 'admin:meetings',
+			title: 'Meetings',
+			keywords: ['meetings', 'vergaderingen', 'summary', 'samenvatting', 'transcript', 'model']
+		},
+		{
 			id: 'admin:pipelines',
 			title: 'Pipelines',
 			keywords: ['pipelines', 'workflows', 'filters', 'valves', 'middleware']
@@ -1377,6 +1384,12 @@
 
 						await tick();
 						await config.set(await getBackendConfig());
+					}}
+				/>
+			{:else if selectedTab === 'admin:meetings'}
+				<AdminMeetings
+					saveHandler={async () => {
+						toast.success($i18n.t('Settings saved successfully!'));
 					}}
 				/>
 			{:else if selectedTab === 'admin:external-agents'}

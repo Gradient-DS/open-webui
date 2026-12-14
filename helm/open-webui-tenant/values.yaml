@@ -276,6 +276,11 @@ openWebui:
     featureReadAloud: "False"  # Read-aloud button on answers (TTS)
     featureChangelog: "False"
     featureMeetings: "False"  # Vergadering page; also needs the meeting agent allowlisted in soev-api
+    # "False" limits meetings to groups with the Meetings permission.
+    userPermissionsFeaturesMeetings: "True"
+    # "True" makes soev-api's catalog models follow the access set under Admin > Models; one without
+    # access set is admin-only in the picker. Set the access of the models in use before turning this on.
+    enableModelAccessGrants: "False"
     # Vergadering start form: the language it preselects. auto lets the transcription model
     # detect it; nl and en name one. Any other value falls back to auto.
     meetingDefaultLanguage: "auto"
@@ -283,6 +288,13 @@ openWebui:
     # before and then stops and finishes the meeting. Keep it within what the tenant's
     # transcription model takes in one call.
     meetingMaxMinutes: "120"
+    # Vergadering: the catalog model (e.g. "mistralai/mistral-large-3-675b-instruct-2512") its
+    # summaries, titles and prompts run on, until an admin picks one under Admin > Settings >
+    # Vergaderingen. Empty uses the chat default.
+    meetingModel: ""
+    # Vergadering: keep every user's meetings as documents in their private "Vergaderingen"
+    # knowledge base, so a chat can use them. Needs the knowledge feature.
+    meetingKnowledgeSync: "True"
     featureSystemPrompt: "False"
     featureModels: "True"
     # Show the per-model Quality/Speed meters + legend in the model picker.
@@ -724,8 +736,12 @@ soevApi:
     resources: {}
 liveDocuments:
   enabled: null  # Application default false; explicit false is rendered too.
+  startsOff: false  # OneDrive search, as liveMail.startsOff.
 liveMail:
   enabled: null  # Application default false; explicit false is rendered too.
+  # true: mail search starts off in every new chat and stays as the user sets it within that chat.
+  # false: a new chat starts with the user's last choice. An assistant's own setting wins.
+  startsOff: false
 webuiUrl: ""  # Public URL used for callbacks, e.g. https://client.soev.ai.
 
 # Only rendered when openWebui.config.vectorDb is pgvector. PGVECTOR_DB_URL

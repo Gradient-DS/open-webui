@@ -4,20 +4,23 @@ The meeting agent owns every meeting; Open WebUI stores nothing and adds no logi
 """
 
 import json
+import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from open_webui.soev import capabilities, identity
+from open_webui.models.config import Config
+from open_webui.soev import capabilities, identity, meeting_knowledge, model_catalog
 from open_webui.soev.availability import ensure_configured
 from open_webui.soev.client import ChatEvent, SoevApiError, SoevClient
-from open_webui.soev.meetings import MeetingUnavailable, latest_state, thread_path
+from open_webui.soev.meetings import MODEL, MeetingUnavailable, latest_state, thread_path
 from open_webui.utils.auth import get_verified_user
-from open_webui.utils.features import is_feature_enabled
+from open_webui.utils.features import is_feature_enabled, meetings_allowed
 from pydantic import BaseModel, ConfigDict, JsonValue
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 AGENT = 'meeting'
@@ -51,6 +54,8 @@ def _http_error(error: SoevApiError) -> HTTPException:
 async def require_meetings(user=Depends(get_verified_user)):
     if not is_feature_enabled('meetings'):
         raise HTTPException(status_code=403, detail="Feature 'meetings' is not available in your plan")
+    if not await meetings_allowed(user):
+        raise HTTPException(status_code=403, detail='You do not have permission to use meetings')
     ensure_configured()
     await capabilities.require(capabilities.MEETINGS)
     return user
@@ -73,6 +78,14 @@ def _thread(meeting_id: str, suffix: str = '') -> str:
         return thread_path(meeting_id, suffix)
     except MeetingUnavailable:
         raise HTTPException(status_code=404, detail='Meeting not found') from None
+
+
+async def _with_model(body: dict) -> dict:
+    """The input body with the admin's meeting model, while the catalog still lists it; else soev-api's default."""
+    chosen = (await Config.get(MODEL) or '').strip()
+    if chosen and any(entry['id'] == chosen for entry in await model_catalog.catalog()):
+        return {**body, 'model': chosen}
+    return body
 
 
 async def _submit(soev: Caller, path: str, body: dict, *, thread_id: str | None = None) -> str:
@@ -117,7 +130,7 @@ async def list_meetings(
 
 @router.post('', status_code=201)
 async def start_meeting(body: MeetingInput, soev: Soev):
-    thread_id = await _submit(soev, '/v1/chat/threads', {'agent': AGENT, 'input': body.input})
+    thread_id = await _submit(soev, '/v1/chat/threads', await _with_model({'agent': AGENT, 'input': body.input}))
     return {'id': thread_id}
 
 
@@ -149,17 +162,20 @@ async def upload_audio(
 
 
 @router.get('/{meeting_id}')
-async def get_meeting(meeting_id: MeetingId, soev: Soev):
+async def get_meeting(meeting_id: MeetingId, soev: Soev, user=Depends(require_meetings)):
     try:
         thread = await soev.client.get(_thread(meeting_id), as_user=soev.ref)
     except SoevApiError as error:
         raise _http_error(error) from None
-    return {'status': thread['status']['state'], 'state': latest_state(thread.get('events') or [])}
+    read = {'status': thread['status']['state'], 'state': latest_state(thread.get('events') or [])}
+    # [Gradient] A settled report goes to the user's "Vergaderingen" knowledge base, in the background.
+    meeting_knowledge.schedule_sync(user.id, meeting_id, read)
+    return read
 
 
 @router.post('/{meeting_id}/inputs', status_code=202)
 async def send_input(meeting_id: MeetingId, body: MeetingInput, request: Request, soev: Soev):
-    path, payload = _thread(meeting_id, '/inputs'), {'input': body.input}
+    path, payload = _thread(meeting_id, '/inputs'), await _with_model({'input': body.input})
     if 'text/event-stream' not in request.headers.get('accept', ''):
         await _submit(soev, path, payload, thread_id=meeting_id)
         return {'id': meeting_id}
@@ -193,9 +209,14 @@ async def _sse(stream: AsyncGenerator[ChatEvent, None]) -> AsyncIterator[str]:
 
 
 @router.delete('/{meeting_id}', status_code=204)
-async def delete_meeting(meeting_id: MeetingId, soev: Soev):
+async def delete_meeting(meeting_id: MeetingId, soev: Soev, user=Depends(require_meetings)):
     try:
         await soev.client.chat_delete(_thread(meeting_id), as_user=soev.ref)
     except SoevApiError as error:
         raise _http_error(error) from None
+    try:
+        await meeting_knowledge.forget(user.id, meeting_id)
+    except Exception:
+        # The meeting is gone; a document left behind can still be removed from the knowledge base by hand.
+        log.warning('Meeting document not removed from knowledge', exc_info=True)
     return Response(status_code=204)

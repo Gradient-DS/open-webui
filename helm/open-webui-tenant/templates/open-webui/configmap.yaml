@@ -35,6 +35,8 @@ data:
   {{- if and (ne .Values.liveMail.enabled nil) (ne (toString .Values.liveMail.enabled) "") }}
   ENABLE_LIVE_MAIL: {{ .Values.liveMail.enabled | quote }}
   {{- end }}
+  LIVE_MAIL_STARTS_OFF: {{ .Values.liveMail.startsOff | quote }}
+  LIVE_DOCUMENTS_STARTS_OFF: {{ .Values.liveDocuments.startsOff | quote }}
   {{- with .Values.webuiUrl }}
   WEBUI_URL: {{ . | quote }}
   {{- end }}
@@ -169,8 +171,12 @@ data:
   FEATURE_READ_ALOUD: {{ .Values.openWebui.config.featureReadAloud | quote }}
   FEATURE_CHANGELOG: {{ .Values.openWebui.config.featureChangelog | quote }}
   FEATURE_MEETINGS: {{ .Values.openWebui.config.featureMeetings | quote }}
+  USER_PERMISSIONS_FEATURES_MEETINGS: {{ .Values.openWebui.config.userPermissionsFeaturesMeetings | quote }}
+  ENABLE_MODEL_ACCESS_GRANTS: {{ .Values.openWebui.config.enableModelAccessGrants | quote }}
   MEETING_DEFAULT_LANGUAGE: {{ .Values.openWebui.config.meetingDefaultLanguage | quote }}
   MEETING_MAX_MINUTES: {{ .Values.openWebui.config.meetingMaxMinutes | quote }}
+  MEETING_MODEL: {{ .Values.openWebui.config.meetingModel | default "" | quote }}
+  MEETING_KNOWLEDGE_SYNC: {{ .Values.openWebui.config.meetingKnowledgeSync | default "True" | quote }}
   FEATURE_SYSTEM_PROMPT: {{ .Values.openWebui.config.featureSystemPrompt | quote }}
   FEATURE_MODELS: {{ .Values.openWebui.config.featureModels | quote }}
   FEATURE_MODEL_METERS: {{ .Values.openWebui.config.featureModelMeters | quote }}

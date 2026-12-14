@@ -38,7 +38,9 @@ def platform(monkeypatch, platform_capabilities):
     )
     monkeypatch.setattr(config, 'SOEV_API_URL', 'https://platform.invalid')
     monkeypatch.setattr(meetings, 'is_feature_enabled', lambda feature: True)
-    monkeypatch.setattr(live_documents.Config, 'get', AsyncMock(return_value=0))
+    monkeypatch.setattr(
+        live_documents.Config, 'get', AsyncMock(side_effect=lambda key, *_: {} if key == 'user.permissions' else 0)
+    )
     monkeypatch.setattr(
         live_documents.ingest,
         'ensure_attachments_collection',

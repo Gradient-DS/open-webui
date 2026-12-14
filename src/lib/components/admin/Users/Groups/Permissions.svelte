@@ -1085,6 +1085,25 @@
 			</div>
 		{/if}
 
+		<!-- [Gradient] The meetings permission shows only where the tenant has meetings. -->
+		{#if isFeatureEnabled('meetings')}
+			<div class="flex flex-col w-full">
+				<div class="flex w-full justify-between my-1">
+					<div class=" self-center text-xs font-medium">
+						{$i18n.t('Meetings')}
+					</div>
+					<Switch bind:state={permissions.features.meetings} />
+				</div>
+				{#if defaultPermissions?.features?.meetings && !permissions.features.meetings}
+					<div>
+						<div class="text-xs text-gray-500">
+							{$i18n.t('This is a default user permission and will remain enabled.')}
+						</div>
+					</div>
+				{/if}
+			</div>
+		{/if}
+
 		<div class="flex flex-col w-full">
 			<Tooltip
 				className="flex w-full justify-between my-1"

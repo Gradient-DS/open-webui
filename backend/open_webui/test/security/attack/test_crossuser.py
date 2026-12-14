@@ -15,7 +15,7 @@ offline = test_shapes.offline
 def test_inventory_resolves_every_committed_operation_including_named_methods_and_duplicate_functions():
     inventory = source_operations()
     assert set(plane.operations()) <= inventory.keys()
-    assert len(admin_gated_operations()) == 209
+    assert len(admin_gated_operations()) == 211
     assert 'GET /api/v1/functions/' in inventory
     assert 'GET /api/v1/files/{id}/content' in inventory
     assert 'POST /api/v1/files/onedrive/attach' in inventory
@@ -36,6 +36,14 @@ def test_inventory_resolves_every_committed_operation_including_named_methods_an
 )
 def test_council_configuration_is_admin_only(route):
     """[Gradient] The council search switch, its organizations and the organization list are tenant settings."""
+    routes, admins = crossuser.targets()
+    assert route in admin_gated_operations()
+    assert route in admins
+
+
+@pytest.mark.parametrize('route', ['GET /api/v1/configs/meetings', 'POST /api/v1/configs/meetings'])
+def test_meetings_configuration_is_admin_only(route):
+    """[Gradient] The model meetings run on is a tenant setting."""
     routes, admins = crossuser.targets()
     assert route in admin_gated_operations()
     assert route in admins

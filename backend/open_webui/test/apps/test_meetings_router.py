@@ -51,7 +51,7 @@ class FakeSoev:
             self.closed = True
 
 
-def _client(monkeypatch, fake=None, *, enabled=True, url='http://soev-api'):
+def _client(monkeypatch, fake=None, *, enabled=True, permitted=True, url='http://soev-api'):
     from open_webui import config
     from open_webui.main import soev_not_configured_handler
     from open_webui.routers import meetings
@@ -59,6 +59,11 @@ def _client(monkeypatch, fake=None, *, enabled=True, url='http://soev-api'):
     from open_webui.utils.auth import get_verified_user
 
     monkeypatch.setattr(meetings, 'is_feature_enabled', lambda feature: enabled if feature == 'meetings' else True)
+
+    async def allowed(user):
+        return permitted
+
+    monkeypatch.setattr(meetings, 'meetings_allowed', allowed)
     monkeypatch.setattr(config, 'SOEV_API_URL', url)
     app = FastAPI(exception_handlers={SoevNotConfigured: soev_not_configured_handler})
     app.include_router(meetings.router, prefix='/api/v1/meetings')
@@ -73,6 +78,16 @@ def test_meetings_are_refused_for_admins_when_the_flag_is_off(monkeypatch):
     """The tenant gate binds admins."""
     client = _client(monkeypatch, enabled=False)
     assert client.get('/api/v1/meetings/agents').status_code == 403
+
+
+def test_meetings_are_refused_without_the_permission(monkeypatch):
+    """The user's permission binds admins too, on reads and writes."""
+    client = _client(monkeypatch, permitted=False)
+    assert client.get('/api/v1/meetings/agents').status_code == 403
+    assert client.get('/api/v1/meetings').status_code == 403
+    assert client.get('/api/v1/meetings/m1').status_code == 403
+    assert client.post('/api/v1/meetings', json={'input': {'type': 'start'}}).status_code == 403
+    assert client.delete('/api/v1/meetings/m1').status_code == 403
 
 
 def test_meetings_need_soev_api(monkeypatch):
@@ -306,3 +321,71 @@ def test_a_dot_segment_meeting_id_never_reaches_soev_api(monkeypatch, meeting_id
     assert client.post(f'/api/v1/meetings/{meeting_id}/inputs', json={'input': {'type': 'retry'}}).status_code == 404
     assert client.delete(f'/api/v1/meetings/{meeting_id}').status_code == 404
     assert fake.calls == []
+
+
+def _meeting_model(monkeypatch, chosen: str, listed: list[str]):
+    from open_webui.routers import meetings
+
+    async def configured(key, default=None):
+        return chosen if key == meetings.MODEL else default
+
+    async def catalog():
+        return [{'id': model_id} for model_id in listed]
+
+    monkeypatch.setattr(meetings.Config, 'get', configured)
+    monkeypatch.setattr(meetings.model_catalog, 'catalog', catalog)
+
+
+def test_inputs_run_on_the_admins_meeting_model(monkeypatch):
+    """[Gradient] The admin's meeting model goes with every input, so summaries do not run on the chat default."""
+    _meeting_model(monkeypatch, 'mistralai/mistral-large', ['google/gemma', 'mistralai/mistral-large'])
+    fake = FakeSoev()
+    client = _client(monkeypatch, fake)
+    start = {'type': 'start', 'consent': {'text_version': '2026-12-08', 'at': 'now'}}
+    assert client.post('/api/v1/meetings', json={'input': start}).status_code == 201
+    action = {'type': 'action', 'kind': 'summary'}
+    assert client.post('/api/v1/meetings/thr-1/inputs', json={'input': action}).status_code == 202
+    assert [call[3] for call in fake.calls] == [
+        {'agent': 'meeting', 'input': start, 'model': 'mistralai/mistral-large'},
+        {'input': action, 'model': 'mistralai/mistral-large'},
+    ]
+
+
+@pytest.mark.parametrize(('chosen', 'listed'), [('', ['google/gemma']), ('gone/model', ['google/gemma'])])
+def test_without_a_listed_meeting_model_inputs_use_the_chat_default(monkeypatch, chosen, listed):
+    """[Gradient] An empty choice, or a model the catalog no longer lists, sends no model: soev-api's default runs."""
+    _meeting_model(monkeypatch, chosen, listed)
+    fake = FakeSoev()
+    client = _client(monkeypatch, fake)
+    action = {'type': 'action', 'kind': 'summary'}
+    assert client.post('/api/v1/meetings/thr-1/inputs', json={'input': action}).status_code == 202
+    assert fake.calls[0][3] == {'input': action}
+
+
+def test_a_meeting_read_hands_the_meeting_to_the_knowledge_sync(monkeypatch):
+    """[Gradient] Every read offers the meeting to the "Vergaderingen" sync, which decides whether it is settled."""
+    from open_webui.routers import meetings
+
+    offered = []
+    monkeypatch.setattr(meetings.meeting_knowledge, 'schedule_sync', lambda *args: offered.append(args))
+    thread = {'status': {'state': 'idle'}, 'events': [{'type': 'meeting_state', 'payload': STATE}]}
+    client = _client(monkeypatch, FakeSoev(thread=thread))
+    response = client.get('/api/v1/meetings/thr-1')
+    assert response.status_code == 200
+    assert offered == [('u1', 'thr-1', {'status': 'idle', 'state': STATE})]
+
+
+def test_deleting_a_meeting_removes_its_knowledge_document(monkeypatch):
+    """[Gradient] The deleted meeting's document leaves the knowledge base; a failure there never blocks the delete."""
+    from open_webui.routers import meetings
+
+    forgotten = []
+
+    async def forget(user_id, meeting_id):
+        forgotten.append((user_id, meeting_id))
+        raise RuntimeError('soev-api down')
+
+    monkeypatch.setattr(meetings.meeting_knowledge, 'forget', forget)
+    client = _client(monkeypatch, FakeSoev())
+    assert client.delete('/api/v1/meetings/thr-1').status_code == 204
+    assert forgotten == [('u1', 'thr-1')]

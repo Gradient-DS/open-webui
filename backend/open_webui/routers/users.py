@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from open_webui.models.recovery_codes import RecoveryCodes
 from open_webui.services.deletion.offboarding import OffboardingOptions, inventory, offboard_user
 from open_webui.soev.client import SoevApiError
+from open_webui.config import USER_PERMISSIONS_FEATURES_MEETINGS
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.events import EVENTS, publish_event
 from open_webui.env import ENABLE_PROFILE_IMAGE_URL_FORWARDING, PROFILE_IMAGE_ALLOWED_MIME_TYPES, STATIC_DIR
@@ -291,6 +292,7 @@ class FeaturesPermissions(BaseModel):
     document_writer: bool = True
     council: bool = True  # [Gradient] as USER_PERMISSIONS_FEATURES_COUNCIL
     workspace: bool = False  # [Gradient] opt-in, as USER_PERMISSIONS_FEATURES_WORKSPACE
+    meetings: bool = USER_PERMISSIONS_FEATURES_MEETINGS  # [Gradient]
     memories: bool = True
     automations: bool = False
     calendar: bool = True
