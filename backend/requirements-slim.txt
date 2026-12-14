@@ -57,6 +57,7 @@ langchain-text-splitters==1.1.2
 
 fake-useragent==2.2.0
 # chromadb left out: NEO uses Weaviate, and two critical advisories have no fix
+huggingface_hub==1.31.0 # imported by retrieval/utils.py; used to come along with chromadb
 weaviate-client==4.20.3
 opensearch-py==3.2.0
 
