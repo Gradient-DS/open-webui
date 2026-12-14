@@ -435,7 +435,9 @@ caller via `identity.build_client()`: audio bytes (64 MiB cap, held in memory,
 never written to disk) to `POST /v1/audio`, inputs to the thread routes, and
 `GET /{id}` returns `{status, state}` where `state` is the latest `meeting_state`
 event payload. Inputs return once soev-api accepts them; the turn runs on and the
-page polls. Every route refuses with 403 when the flag is off (admins too) and 503
+page polls. Every route refuses with 403 when the flag is off or the user lacks the
+`features.meetings` permission (admins too; default on,
+`USER_PERMISSIONS_FEATURES_MEETINGS`), which also hides the page, and 503
 without `SOEV_API_URL`.
 
 A recording larger than one upload goes up in pieces (`pieces.ts`, 32 MiB each):

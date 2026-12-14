@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from open_webui.soev import meetings
@@ -45,7 +46,7 @@ def acting(monkeypatch, platform_capabilities):
         return f'owui:user:{user.id}'
 
     monkeypatch.setattr(meetings.identity, 'acting_ref', acting_ref)
-    monkeypatch.setattr(meetings, 'is_feature_enabled', lambda feature: True)
+    monkeypatch.setattr(meetings, 'meetings_allowed', AsyncMock(return_value=True))
     monkeypatch.setattr('open_webui.config.SOEV_API_URL', 'https://soev.invalid')
 
 
@@ -175,7 +176,7 @@ async def test_a_dot_segment_meeting_id_is_refused_before_any_request(meeting_id
 @pytest.mark.asyncio
 async def test_meetings_turned_off_are_not_attached(monkeypatch):
     """With the meetings feature off, an attached meeting is not read."""
-    monkeypatch.setattr(meetings, 'is_feature_enabled', lambda feature: feature != 'meetings')
+    monkeypatch.setattr(meetings, 'meetings_allowed', AsyncMock(return_value=False))
     client = FakeClient(thread={'events': [{'type': 'meeting_state', 'payload': STATE}]})
     with pytest.raises(meetings.MeetingUnavailable):
         await meetings.meeting_document(USER, 'thr-1', client)

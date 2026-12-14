@@ -6999,6 +6999,11 @@
             "title": "Image Generation",
             "type": "boolean"
           },
+          "meetings": {
+            "default": true,
+            "title": "Meetings",
+            "type": "boolean"
+          },
           "memories": {
             "default": true,
             "title": "Memories",

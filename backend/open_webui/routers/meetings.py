@@ -17,7 +17,7 @@ from open_webui.soev.availability import ensure_configured
 from open_webui.soev.client import ChatEvent, SoevApiError, SoevClient
 from open_webui.soev.meetings import MODEL, MeetingUnavailable, latest_state, thread_path
 from open_webui.utils.auth import get_verified_user
-from open_webui.utils.features import is_feature_enabled
+from open_webui.utils.features import is_feature_enabled, meetings_allowed
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,8 @@ def _http_error(error: SoevApiError) -> HTTPException:
 async def require_meetings(user=Depends(get_verified_user)):
     if not is_feature_enabled('meetings'):
         raise HTTPException(status_code=403, detail="Feature 'meetings' is not available in your plan")
+    if not await meetings_allowed(user):
+        raise HTTPException(status_code=403, detail='You do not have permission to use meetings')
     ensure_configured()
     await capabilities.require(capabilities.MEETINGS)
     return user

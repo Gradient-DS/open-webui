@@ -51,7 +51,7 @@ class FakeSoev:
             self.closed = True
 
 
-def _client(monkeypatch, fake=None, *, enabled=True, url='http://soev-api'):
+def _client(monkeypatch, fake=None, *, enabled=True, permitted=True, url='http://soev-api'):
     from open_webui import config
     from open_webui.main import soev_not_configured_handler
     from open_webui.routers import meetings
@@ -59,6 +59,11 @@ def _client(monkeypatch, fake=None, *, enabled=True, url='http://soev-api'):
     from open_webui.utils.auth import get_verified_user
 
     monkeypatch.setattr(meetings, 'is_feature_enabled', lambda feature: enabled if feature == 'meetings' else True)
+
+    async def allowed(user):
+        return permitted
+
+    monkeypatch.setattr(meetings, 'meetings_allowed', allowed)
     monkeypatch.setattr(config, 'SOEV_API_URL', url)
     app = FastAPI(exception_handlers={SoevNotConfigured: soev_not_configured_handler})
     app.include_router(meetings.router, prefix='/api/v1/meetings')
@@ -73,6 +78,16 @@ def test_meetings_are_refused_for_admins_when_the_flag_is_off(monkeypatch):
     """The tenant gate binds admins."""
     client = _client(monkeypatch, enabled=False)
     assert client.get('/api/v1/meetings/agents').status_code == 403
+
+
+def test_meetings_are_refused_without_the_permission(monkeypatch):
+    """The user's permission binds admins too, on reads and writes."""
+    client = _client(monkeypatch, permitted=False)
+    assert client.get('/api/v1/meetings/agents').status_code == 403
+    assert client.get('/api/v1/meetings').status_code == 403
+    assert client.get('/api/v1/meetings/m1').status_code == 403
+    assert client.post('/api/v1/meetings', json={'input': {'type': 'start'}}).status_code == 403
+    assert client.delete('/api/v1/meetings/m1').status_code == 403
 
 
 def test_meetings_need_soev_api(monkeypatch):
