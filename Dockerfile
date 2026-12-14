@@ -36,6 +36,8 @@ WORKDIR /app
 RUN apk add --no-cache git
 
 COPY package.json package-lock.json ./
+# onnxruntime-node otherwise downloads CUDA binaries from GitHub, which this static build never uses.
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 RUN npm ci --force
 
 COPY . .
@@ -43,7 +45,7 @@ ENV APP_BUILD_HASH=${BUILD_HASH}
 RUN npm run build
 
 ######## WebUI backend ########
-FROM python:3.11-slim-bookworm AS base
+FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS base
 
 # Use args
 ARG USE_CUDA
@@ -155,16 +157,17 @@ RUN apt-get update && \
 # install python dependencies
 COPY --chown=$UID:$GID ./backend/requirements.txt ./requirements.txt
 COPY --chown=$UID:$GID ./backend/requirements-slim.txt ./requirements-slim.txt
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --chown=$UID:$GID ./backend/constraints-slim.txt ./constraints-slim.txt
+COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /usr/local/bin/uv
 
 # Set UV_LINK_MODE to copy to prevent 0-byte file corruption in QEMU arm64 cross-builds
 ENV UV_LINK_MODE=copy
 
 RUN set -e; \
-    pip3 install --no-cache-dir --upgrade pip "setuptools>=83.0.0" wheel; \
+    pip3 install --no-cache-dir --upgrade "pip==26.3" "setuptools==84.0.0" "wheel==0.48.0"; \
     if [ "$USE_SLIM" = "true" ]; then \
     # Slim build: no torch, no local ML models — uses external APIs only
-    uv pip install --system -r requirements-slim.txt --no-cache-dir; \
+    uv pip install --system -r requirements-slim.txt -c constraints-slim.txt --no-cache-dir; \
     python -c "import os; import tiktoken; tiktoken.get_encoding(os.environ['TIKTOKEN_ENCODING_NAME'])"; \
     python -c "import nltk; nltk.download('punkt_tab')"; \
     elif [ "$USE_CUDA" = "true" ]; then \
@@ -197,6 +200,11 @@ RUN if [ "$USE_OLLAMA" = "true" ]; then \
     curl -fsSL https://ollama.com/install.sh | sh && \
     rm -rf /var/lib/apt/lists/*; \
     fi
+
+# Debian security fixes published since the base image and the layers above were built. CI passes a
+# per-run APT_UPGRADE_EPOCH, so the registry cache never serves a stale copy of this layer.
+ARG APT_UPGRADE_EPOCH=unset
+RUN echo "apt upgrade epoch: ${APT_UPGRADE_EPOCH}" && apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 # copy embedding weight from build
 # RUN mkdir -p /root/.cache/chroma/onnx_models/all-MiniLM-L6-v2

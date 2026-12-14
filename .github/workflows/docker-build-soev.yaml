@@ -117,6 +117,7 @@ jobs:
             USE_SLIM=true
             UID=1000
             GID=1000
+            APT_UPGRADE_EPOCH=${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Export digest
         run: |
