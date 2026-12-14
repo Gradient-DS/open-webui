@@ -66,6 +66,10 @@ _ROOT = '/v1/chat/threads'
 _PLACEHOLDER = re.compile(r'{{(\w+)}}')
 # [Claude] The name and call id a summary of the conversation is shown under, as the agents' tool statuses name it.
 _COMPACTION = 'compaction'
+# [Claude] GRA-1006: the agents' search for hidden tools, and the event that answers it and a refused call to a hidden
+# tool the model had not loaded (soev's `Found`, never a `tool_output`). soev-api declares a status for each name.
+_TOOL_SEARCH = 'tool_search'
+_FOUND = 'found'
 # [Claude] The thread states in which the last turn is over: the agent finished it, or the user cancelled it.
 _ENDED = frozenset({'finished', 'cancelled'})
 # [Claude] The element type of a file attached to the chat; in a root tool output, the agent attached it.
@@ -194,6 +198,8 @@ _GENERIC = {
         'Summarised the earlier conversation',
         'Could not summarise the earlier conversation',
     ),
+    _TOOL_SEARCH: ('Searching for tools...', 'Searched for tools', 'Could not search for tools'),
+    _FOUND: ('Loading the tool...', 'Loaded the tool', 'Could not load the tool'),
 }
 _NAMED = {'open_document': ('Opening document: {{title}}', 'Opened document: {{title}}')}
 # [Claude] A tool OWUI has no label for still shows its name, but reads as finished once it is.
@@ -2029,6 +2035,24 @@ class AgentTurn:
             status = {**status, 'description': _WORKED, 'duration': duration}
         self.settling.append({**status, 'call_id': output['call_id'], 'done': True})
 
+    def end_found(self, payload: dict[str, Any]) -> None:
+        """[Claude] Hold the done line of a call a `found` answered (GRA-1006), as `end_tool` does for an output."""
+        call_id = payload.get('call_id') or ''
+        if (call := self.running.pop(call_id, None)) is None:
+            return
+        name, arguments = call
+        self.settling.append({**self.found_status(name, arguments, payload), 'call_id': call_id, 'done': True})
+
+    def found_status(self, name: str, arguments: dict, payload: dict[str, Any]) -> dict[str, Any]:
+        """[Claude] The line of a call a `found` answered: a tool search shows its own done line, whatever it found.
+        Any other call was to a hidden tool the model had not loaded: it did not run, and its answer loads the tool,
+        so it shows the `found` line, done, or failed when the answer loaded no tool. A `found` holds no error: a
+        search that could not run is answered by a `tool_output` with one, as any call is."""
+        if name == _TOOL_SEARCH:
+            return self.tool_status(name, arguments, {})
+        output = {} if payload.get('tools') else {'error': 'no tool loaded'}
+        return {**self.tool_status(_FOUND, {}, output), 'action': name}
+
     async def settle(self) -> None:
         """[Claude] Show the held done lines: the model thinks again, wrote answer text, called the next tool, or the
         turn ended."""
@@ -2334,7 +2358,10 @@ class AgentTurn:
         if event.event == 'tool_output' and event.data.get('stream') == 'root':
             await self.record_output(payload)
             return []
-        if event.event in {'model_output', 'tool_output', 'budget_exceeded'}:
+        if event.event == _FOUND and event.data.get('stream') == 'root':
+            self.end_found(payload)
+            return []
+        if event.event in {'model_output', 'tool_output', _FOUND, 'budget_exceeded'}:
             return await self.subagent_step(event)
         if event.event in {'calling', 'compaction'}:
             return await self.summary(event)
@@ -2360,6 +2387,8 @@ class AgentTurn:
             chunks = await self.start_tools(payload.get('tool_calls', []), stream)
         elif event.event == 'tool_output':
             self.end_tool({**payload, 'call_id': _call_key(stream, payload.get('call_id') or '')})
+        elif event.event == _FOUND:
+            self.end_found({**payload, 'call_id': _call_key(stream, payload.get('call_id') or '')})
         else:
             self.stop_tools(stream)
         await self.settle()
