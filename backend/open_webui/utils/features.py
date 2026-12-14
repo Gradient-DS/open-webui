@@ -149,6 +149,16 @@ async def workspace_allowed(user) -> bool:
     )
 
 
+async def meetings_allowed(user) -> bool:
+    """[Gradient] The meetings feature flag and the user's permission both allow it; admins need the permission too."""
+    from open_webui.models.config import Config
+    from open_webui.utils.access_control import has_permission
+
+    return is_feature_enabled('meetings') and await has_permission(
+        user.id, 'features.meetings', await Config.get('user.permissions')
+    )
+
+
 async def gate_workspace_features(features: dict, capabilities: dict, user) -> dict:
     features = dict(features)
     features['workspace'] = bool(

@@ -8,6 +8,7 @@
 	import GlobeAlt from '$lib/components/icons/GlobeAlt.svelte';
 	import Link from '$lib/components/icons/Link.svelte';
 	import Lock from '$lib/components/icons/Lock.svelte';
+	import Mic from '$lib/components/icons/Mic.svelte';
 	import Photo from '$lib/components/icons/Photo.svelte';
 	import QueueList from '$lib/components/icons/QueueList.svelte';
 	import SettingsAlt from '$lib/components/icons/SettingsAlt.svelte';
@@ -137,6 +138,8 @@
 			clip-rule="evenodd"
 		/>
 	</svg>
+{:else if id === 'meetings'}
+	<Mic {className} {strokeWidth} />
 {:else if id === 'council'}
 	<svg
 		aria-hidden="true"

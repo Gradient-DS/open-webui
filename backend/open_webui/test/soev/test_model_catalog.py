@@ -259,6 +259,49 @@ async def test_v2_admin_row_grants_do_not_restrict_a_catalog_model(v2: FakeSoevA
         await models_utils.check_model_access(PENDING, models['glm-5-3'])
 
 
+@pytest.fixture
+def model_grants(monkeypatch: pytest.MonkeyPatch) -> None:
+    from open_webui import config
+
+    monkeypatch.setattr(config, 'ENABLE_MODEL_ACCESS_GRANTS', True)
+
+
+@pytest.mark.asyncio
+async def test_v2_with_model_grants_a_catalog_model_needs_one(
+    v2: FakeSoevApi, all_models, access, model_grants
+) -> None:
+    """Only the granted model is listed and runs; a row without a grant and a model without a row stay closed."""
+    rows, run = all_models
+    rows.append(model_row('glm-5-3'))
+    models = await run()
+    access[0]['glm-5-3'] = rows[0]
+    listed = list(models.values())
+    assert await models_utils.get_filtered_models(listed, USER) == []
+    for model in listed:
+        with pytest.raises(Exception, match='Model not found'):
+            await models_utils.check_model_access(USER, model)
+    access[1].add('glm-5-3')
+    assert [m['id'] for m in await models_utils.get_filtered_models(listed, USER)] == ['glm-5-3']
+    await models_utils.check_model_access(USER, models['glm-5-3'])
+    with pytest.raises(Exception, match='Model not found'):
+        await models_utils.check_model_access(USER, models['gemma-4-31b'])
+
+
+@pytest.mark.asyncio
+async def test_v2_with_model_grants_an_assistant_does_not_open_its_base(
+    v2: FakeSoevApi, all_models, access, model_grants
+) -> None:
+    rows, run = all_models
+    rows.append(model_row('helper', base_model_id='glm-5-3'))
+    models = await run()
+    access[0].update({'helper': rows[0], 'glm-5-3': model_row('glm-5-3')})
+    access[1].add('helper')
+    with pytest.raises(Exception, match='Model not found'):
+        await models_utils.check_model_access(USER, models['helper'])
+    access[1].add('glm-5-3')
+    await models_utils.check_model_access(USER, models['helper'])
+
+
 @pytest.mark.asyncio
 async def test_v2_custom_model_on_a_catalog_base_follows_its_own_grants(v2: FakeSoevApi, all_models, access) -> None:
     rows, run = all_models

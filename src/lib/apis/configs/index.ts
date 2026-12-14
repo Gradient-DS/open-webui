@@ -1512,5 +1512,23 @@ export const setCouncilConfig = async (
 	config: Pick<CouncilConfig, 'ENABLE_COUNCIL' | 'COUNCIL_ORGANIZATIONS'>
 ): Promise<CouncilConfig> => councilRequest(token, '', config);
 
+// [Gradient] Vergadering: the catalog model meeting inputs run on; empty is the chat default.
+export type MeetingsConfig = { MEETING_MODEL: string };
+
+const meetingsRequest = async (token: string, body?: MeetingsConfig): Promise<MeetingsConfig> => {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/configs/meetings`, {
+		method: body ? 'POST' : 'GET',
+		headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+		...(body ? { body: JSON.stringify(body) } : {})
+	});
+	if (!res.ok) throw await res.json().catch(() => ({ detail: res.statusText }));
+	return res.json();
+};
+
+export const getMeetingsConfig = (token: string) => meetingsRequest(token);
+
+export const setMeetingsConfig = (token: string, config: MeetingsConfig) =>
+	meetingsRequest(token, config);
+
 export const getCouncilSources = async (token: string): Promise<{ sources: CouncilSource[] }> =>
 	councilRequest(token, '/sources');

@@ -121,7 +121,7 @@ from open_webui.config import (
 from open_webui.services.model_request_bodies import chat_completion_body, embeddings_body, messages_body
 from open_webui.constants import ERROR_MESSAGES, TASKS
 from open_webui.soev.acting import install
-from open_webui.soev import capabilities, model_catalog, system_prompt
+from open_webui.soev import capabilities, meeting_knowledge, model_catalog, system_prompt
 from open_webui.soev.availability import SoevNotConfigured
 from open_webui.soev.client import SoevApiError
 from open_webui.soev.errors import problem_message
@@ -2861,6 +2861,7 @@ async def get_app_config(request: Request):
                     'feature_meetings': FEATURE_MEETINGS and await capabilities.has(capabilities.MEETINGS),
                     'meeting_default_language': MEETING_DEFAULT_LANGUAGE,  # [Gradient]
                     'meeting_max_minutes': MEETING_MAX_MINUTES,  # [Gradient]
+                    'meeting_knowledge_sync': meeting_knowledge.enabled(),  # [Gradient]
                     'feature_system_prompt': FEATURE_SYSTEM_PROMPT,
                     'feature_models': FEATURE_MODELS,
                     'feature_model_meters': FEATURE_MODEL_METERS,

@@ -16,7 +16,7 @@ from open_webui.env import (
 )
 from open_webui.events import EVENTS, publish_event
 from open_webui.models.config import Config
-from open_webui.soev import council
+from open_webui.soev import council, meetings
 from open_webui.soev.system_prompt import KEY as SYSTEM_PROMPT_KEY
 from open_webui.services.remaining_request_bodies import integrations_config_body
 from open_webui.models.oauth_sessions import OAuthSessions
@@ -1210,6 +1210,34 @@ async def get_council_sources(request: Request, user=Depends(get_admin_user)):
         return {'sources': await council.sources()}
     except council.SourcesUnavailable:
         raise HTTPException(status_code=502, detail='Council organizations are unavailable')
+
+
+####################################
+# [Gradient] Vergadering (meetings)
+####################################
+
+
+class MeetingsConfigForm(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    MEETING_MODEL: str = Field(default='', max_length=200)
+
+
+async def _meetings_config() -> dict:
+    return {'MEETING_MODEL': await Config.get(meetings.MODEL) or ''}
+
+
+@router.get('/meetings')
+async def get_meetings_config(request: Request, user=Depends(get_admin_user)):
+    return await _meetings_config()
+
+
+@router.post('/meetings')
+async def set_meetings_config(request: Request, form_data: MeetingsConfigForm, user=Depends(get_admin_user)):
+    """The catalog model meeting inputs run on; empty is the chat default. A model the catalog no longer lists
+    is not refused here: the meetings router leaves it out, so meetings keep running on the default."""
+    await Config.upsert({meetings.MODEL: form_data.MEETING_MODEL.strip()})
+    return await _meetings_config()
 
 
 ####################################
