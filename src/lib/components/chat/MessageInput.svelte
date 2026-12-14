@@ -1510,8 +1510,15 @@
 			}
 
 			if (file['type'].startsWith('image/')) {
-				if (visionCapableModels.length === 0) {
-					toast.error($i18n.t('Selected model(s) do not support image inputs'));
+				// [Gradient] The workspace takes a picture as a file, so the model need not read images.
+				if (visionCapableModels.length === 0 && !workspaceEnabled) {
+					toast.error(
+						showWorkspaceButton
+							? $i18n.t(
+									'This model cannot read images. Turn on Workspace to use the picture in a file, or choose a model that reads images.'
+								)
+							: $i18n.t('Selected model(s) do not support image inputs')
+					);
 					return;
 				}
 

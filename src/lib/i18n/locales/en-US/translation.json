@@ -3512,6 +3512,7 @@
   "The recording could not be sent.": "",
   "The text runs about half a minute behind": "",
   "There is no summary yet.": "",
+  "This model cannot read images. Turn on Workspace to use the picture in a file, or choose a model that reads images.": "",
   "This model is no longer available. Meetings use the default chat model.": "",
   "Title (optional)": "",
   "TLS": "",

@@ -3512,6 +3512,7 @@
   "The recording could not be sent.": "De opname kon niet worden verstuurd.",
   "The text runs about half a minute behind": "Tekst loopt ongeveer een halve minuut achter",
   "There is no summary yet.": "Er is nog geen samenvatting.",
+  "This model cannot read images. Turn on Workspace to use the picture in a file, or choose a model that reads images.": "Dit model kan geen afbeeldingen lezen. Zet Werkruimte aan om de afbeelding in een bestand te gebruiken, of kies een model dat afbeeldingen leest.",
   "This model is no longer available. Meetings use the default chat model.": "Dit model is niet meer beschikbaar. Vergaderingen gebruiken het standaard chatmodel.",
   "Title (optional)": "Titel (optioneel)",
   "TLS": "TLS",
