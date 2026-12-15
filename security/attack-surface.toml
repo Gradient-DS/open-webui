@@ -100,7 +100,7 @@ actor = "admin"
 key = "chat_fork"
 name = "id"
 prefix = "/api/v1/chats/{id}/fork"
-description = "routers/chats.py refuses to fork a chat whose last response is still running (409); the chat fixture's tool call is pending on purpose, so fork gets its own finished chat."
+description = "GHSA-6fjc-5cg3-mgvh: forks inherit a folder only with current write access; test_fork_folder_advisory.py covers read/write recipients. routers/chats.py refuses to fork a chat whose last response is still running (409); the chat fixture's tool call is pending on purpose, so fork gets its own finished chat."
 via = "POST /api/v1/chats/new"
 body = { "folder_id" = "{folder}", "chat" = { "title" = "attack-fork-{token}", "models" = ["{model}"], "history" = { "currentId" = "fork_{token}", "messages" = { "fork_{token}" = { "id" = "fork_{token}", "role" = "assistant", "model" = "{model}", "content" = "Attack fork message.", "done" = true, "childrenIds" = [] } } } } }
 extract = "id"
