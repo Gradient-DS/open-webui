@@ -10,6 +10,7 @@
 		showDocument,
 		showEmbeds
 	} from '$lib/stores';
+	import { isValidHttpUrl } from '$lib/utils';
 	import { isDeliveredFile } from '$lib/utils/deliveredFile';
 
 	import CitationModal from './Citations/CitationModal.svelte';
@@ -62,7 +63,10 @@
 
 			if (citation?.source?.embed_url) {
 				const embedUrl = citation.source.embed_url;
-				if (embedUrl) {
+				if (
+					typeof embedUrl === 'string' &&
+					(isValidHttpUrl(embedUrl) || embedUrl.startsWith('//'))
+				) {
 					if (readOnly) {
 						// Open in new tab if readOnly
 						window.open(embedUrl, '_blank');
