@@ -1806,6 +1806,17 @@ async def add_file_context(messages: list, chat_id: str, user) -> list:
     return messages
 
 
+async def image_generation_permitted(user) -> bool:
+    """Whether a client-supplied ``features.image_generation`` flag may be honoured for this user."""
+    if not await Config.get('image_generation.enable'):
+        return False
+    return getattr(user, 'role', None) == 'admin' or await has_permission(
+        getattr(user, 'id', ''),
+        'features.image_generation',
+        await Config.get('user.permissions'),
+    )
+
+
 async def chat_image_generation_handler(request: Request, form_data: dict, extra_params: dict, user):
     metadata = extra_params.get('__metadata__', {})
     chat_id = metadata.get('chat_id', None)
@@ -1814,16 +1825,11 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
     if not chat_id or not isinstance(chat_id, str) or not __event_emitter__:
         return form_data
 
-    if chat_id.startswith('local:') or chat_id.startswith('channel:'):
+    is_saved_chat = not (chat_id.startswith('local:') or chat_id.startswith('channel:'))
+    if not is_saved_chat:
         message_list = form_data.get('messages', [])
     else:
         chat = await Chats.get_chat_by_id_and_user_id(chat_id, user.id)
-        await __event_emitter__(
-            {
-                'type': 'status',
-                'data': {'description': 'Creating image', 'done': False},
-            }
-        )
 
         messages_map = chat.chat.get('history', {}).get('messages', {})
         message_id = chat.chat.get('history', {}).get('currentId')
@@ -1843,9 +1849,22 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
         for image in images:
             input_images.append(image)
 
+    # Called directly, bypassing the /images routes that enforce these switches.
+    editing = len(input_images) > 0 and await Config.get('images.edit.enable')
+    if not editing and not await Config.get('image_generation.enable'):
+        return form_data
+
+    if is_saved_chat:
+        await __event_emitter__(
+            {
+                'type': 'status',
+                'data': {'description': 'Creating image', 'done': False},
+            }
+        )
+
     system_message_content = ''
 
-    if len(input_images) > 0 and await Config.get('images.edit.enable'):
+    if editing:
         # Edit image(s)
         try:
             images = await image_edits(
@@ -2439,9 +2458,11 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     # tracked in
     # thoughts/shared/research/2026-05-15-agent-document-generation-and-owui-rich-output.md (Part E)
     # and in thoughts/shared/plans/2026-05-17-soev-chat-manual-cluster-b-fixes.md.
+    # The flag is client-supplied: honour it only when image generation is
+    # enabled and the user may use it, so it cannot bypass the agent route.
     if route_to_agent:
         features = form_data.get('features') or {}
-        if features.get('image_generation'):
+        if features.get('image_generation') and await image_generation_permitted(user):
             route_to_agent = False
             metadata['route_to_agent'] = False
 
@@ -2768,16 +2789,29 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if 'memory' in features and features['memory'] and await Config.get('memories.system_context.enable'):
             form_data = await add_memory_context(request, form_data, user, model)
 
-        if 'web_search' in features and features['web_search']:
-            # Skip forced RAG web search when native FC is enabled - model can use web_search tool
-            # [Gradient] Also skip when this request is routed to the agent service.
-            if metadata.get('params', {}).get('function_calling') == 'legacy' and not route_to_agent:
-                form_data = await chat_web_search_handler(request, form_data, extra_params, user)
+        if 'web_search' in features and features['web_search'] and await Config.get('web.search.enable'):
+            # features is client-supplied; re-check the permission the native FC path enforces.
+            if getattr(user, 'role', None) == 'admin' or await has_permission(
+                getattr(user, 'id', ''),
+                'features.web_search',
+                await Config.get('user.permissions'),
+            ):
+                # Skip forced RAG web search when native FC is enabled - model can use web_search tool
+                # [Gradient] Also skip when this request is routed to the agent service.
+                if metadata.get('params', {}).get('function_calling') == 'legacy' and not route_to_agent:
+                    form_data = await chat_web_search_handler(request, form_data, extra_params, user)
 
         if 'image_generation' in features and features['image_generation']:
-            # Skip forced image generation when native FC is enabled - model can use generate_image tool
-            if metadata.get('params', {}).get('function_calling') == 'legacy':
-                form_data = await chat_image_generation_handler(request, form_data, extra_params, user)
+            # features is client-supplied; re-check the permission the direct /images routes enforce.
+            if getattr(user, 'role', None) == 'admin' or await has_permission(
+                getattr(user, 'id', ''),
+                'features.image_generation',
+                await Config.get('user.permissions'),
+            ):
+                # Skip forced image generation when native FC is enabled - model can use generate_image tool
+                # [Gradient] Also skip when this request is routed to the agent service.
+                if metadata.get('params', {}).get('function_calling') == 'legacy' and not route_to_agent:
+                    form_data = await chat_image_generation_handler(request, form_data, extra_params, user)
 
         if 'code_interpreter' in features and features['code_interpreter']:
             engine = await Config.get('code_interpreter.engine', 'pyodide')
