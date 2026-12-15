@@ -1269,7 +1269,7 @@ reason = "An incoming webhook: the token in the path is the credential, so whoev
 [[shared]]
 route = "GET /api/v1/terminals/{server_id}/{path}"
 allow = ["same-object"]
-reason = "The seeded terminal server is an admin-registered connection with no access grant, which terminals.py serves to every user; the answer comes from the shared backend."
+reason = "GHSA-6g45-8g27-fh8q: raw terminal WebSockets recheck token, role, connection and grant every ten seconds. The seeded terminal server is an admin-registered connection with no access grant, which terminals.py serves to every user; the answer comes from the shared backend."
 
 [[shared]]
 route = "OPTIONS /api/v1/terminals/{server_id}/{path}"
