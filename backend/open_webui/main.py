@@ -719,6 +719,7 @@ app = FastAPI(
 )
 install(app)
 
+
 @app.exception_handler(RecurrenceEvaluationTimeout)
 async def recurrence_timeout_handler(request: Request, exc: RecurrenceEvaluationTimeout):
     return JSONResponse(status_code=400, content={'detail': str(exc)})
