@@ -58,15 +58,6 @@ async def has_access_to_file(
         ) and (access_type == 'read' or knowledge_base.user_id == file.user_id):
             return True
 
-    knowledge_base_id = file.meta.get('collection_name') if file.meta else None
-    if knowledge_base_id:
-        knowledge_bases = await Knowledges.get_knowledge_bases_by_user_id(user.id, access_type, db=db)
-        for knowledge_base in knowledge_bases:
-            if knowledge_base.id == knowledge_base_id and (
-                access_type == 'read' or knowledge_base.user_id == file.user_id
-            ):
-                return True
-
     # Check if the file is associated with any channels the user has access to
     channels = await Channels.get_channels_by_file_id_and_user_id(file_id, user.id, db=db)
     if access_type == 'read' and channels:
