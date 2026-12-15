@@ -42,7 +42,7 @@
 
 	export let editCodeBlock = true;
 	export let topPadding = false;
-	export let allowEmbeds = true;
+	export let allowEmbeds = false;
 
 	export let onSave: Function = () => {};
 	export let onUpdate: Function = () => {};
@@ -289,13 +289,14 @@
 	{:else if token.type === 'blockquote'}
 		{@const alert = alertComponent(token)}
 		{#if alert}
-			<AlertRenderer {token} {alert} />
+			<AlertRenderer {token} {alert} {allowEmbeds} />
 		{:else}
 			<blockquote dir="auto">
 				<svelte:self
 					id={`${id}-${tokenIdx}`}
 					tokens={token.tokens}
 					{done}
+					{allowEmbeds}
 					{editCodeBlock}
 					{onTaskClick}
 					{sourceIds}
@@ -331,6 +332,7 @@
 							tokens={item.tokens}
 							top={token.loose}
 							{done}
+							{allowEmbeds}
 							{editCodeBlock}
 							{onTaskClick}
 							{sourceIds}
@@ -366,6 +368,7 @@
 									tokens={item.tokens}
 									top={token.loose}
 									{done}
+									{allowEmbeds}
 									{editCodeBlock}
 									{onTaskClick}
 									{sourceIds}
@@ -378,6 +381,7 @@
 								tokens={item.tokens}
 								top={token.loose}
 								{done}
+								{allowEmbeds}
 								{editCodeBlock}
 								{onTaskClick}
 								{sourceIds}
@@ -440,6 +444,7 @@
 									tokens={marked.lexer(decode(detailToken.text))}
 									attributes={detailToken?.attributes}
 									{done}
+									{allowEmbeds}
 									{editCodeBlock}
 									{onTaskClick}
 									{sourceIds}
@@ -502,6 +507,7 @@
 						tokens={marked.lexer(decode(token.text))}
 						attributes={token?.attributes}
 						{done}
+						{allowEmbeds}
 						{editCodeBlock}
 						{onTaskClick}
 						{sourceIds}
@@ -597,6 +603,7 @@
 			{token}
 			{tokenIdx}
 			{done}
+			{allowEmbeds}
 			{editCodeBlock}
 			{sourceIds}
 			{onTaskClick}

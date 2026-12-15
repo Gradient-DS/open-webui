@@ -21,6 +21,7 @@
 	export let renderMarkdown = true;
 	export let editCodeBlock = true;
 	export let topPadding = false;
+	export let allowEmbeds = false;
 	export let sourceIds: string[] = [];
 	export let formatMessageContent: (content: string) => string = (content) => content;
 	export let onSave: any = () => {};
@@ -62,6 +63,7 @@
 				{save}
 				{preview}
 				{done}
+				{allowEmbeds}
 				{editCodeBlock}
 				{topPadding}
 				{sourceIds}
@@ -103,6 +105,7 @@
 			id={`${id}-${displayItem.id}`}
 			tokens={displayItem.tokens}
 			messageDone={done}
+			{allowEmbeds}
 		>
 			<div slot="content" class="space-y-1">
 				{#each displayItem.tokens as detailToken, detailIndex}
@@ -128,6 +131,7 @@
 									id={`${id}-${displayItem.id}-${detailIndex}-detail`}
 									content={detailToken.text}
 									{done}
+									{allowEmbeds}
 									{editCodeBlock}
 								/>
 							</div>
@@ -152,6 +156,7 @@
 				id={`${id}-${displayItem.id}-tool-call`}
 				attributes={detailToken.attributes}
 				resultContent={detailToken.text}
+				{allowEmbeds}
 				open={$settings?.expandDetails ?? false}
 				className="w-full space-y-1"
 			/>
@@ -168,6 +173,7 @@
 						id={`${id}-${displayItem.id}-detail`}
 						content={detailToken.text}
 						{done}
+						{allowEmbeds}
 						{editCodeBlock}
 					/>
 				</div>

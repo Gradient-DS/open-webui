@@ -90,6 +90,7 @@
 
 	export let editCodeBlock = true;
 	export let topPadding = false;
+	export let allowEmbeds = false;
 
 	export let onSave = (e) => {};
 	export let onSourceClick = (e) => {};
@@ -306,6 +307,7 @@
 			{save}
 			{preview}
 			{done}
+			{allowEmbeds}
 			{editCodeBlock}
 			{topPadding}
 			{sourceIds}
@@ -325,6 +327,7 @@
 			{save}
 			{preview}
 			{done}
+			{allowEmbeds}
 			{editCodeBlock}
 			{topPadding}
 			{sourceIds}
@@ -339,7 +342,7 @@
 
 		{#if extracted.detailsContent}
 			<!-- Render structural blocks (tool calls, reasoning, etc.) through Markdown -->
-			<Markdown {id} content={extracted.detailsContent} {done} />
+			<Markdown {id} content={extracted.detailsContent} {done} {allowEmbeds} />
 		{/if}
 		{#if extracted.plainContent}
 			<div class="whitespace-pre-wrap">{extracted.plainContent}</div>

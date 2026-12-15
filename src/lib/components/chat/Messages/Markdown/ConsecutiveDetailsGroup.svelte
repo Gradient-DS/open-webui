@@ -30,7 +30,7 @@
 	}> = [];
 
 	export let messageDone = true;
-	export let allowEmbeds = true;
+	export let allowEmbeds = false;
 
 	let open = $settings?.expandDetails ?? false;
 

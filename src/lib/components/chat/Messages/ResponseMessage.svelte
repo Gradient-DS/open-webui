@@ -1095,6 +1095,7 @@
 												preview={false}
 												{editCodeBlock}
 												done={true}
+												allowEmbeds={!readOnly}
 												{model}
 												onSourceClick={async (id) => {
 													if (citationsElement) {
@@ -1144,7 +1145,7 @@
 							</div>
 						{/if}
 
-						{#if message?.embeds && message.embeds.length > 0}
+						{#if !readOnly && message?.embeds && message.embeds.length > 0}
 							<div
 								class="my-1 w-full flex overflow-x-auto gap-2 flex-wrap"
 								id={`${message.id}-embeds-container`}
@@ -1267,6 +1268,7 @@
 									done={($settings?.chatFadeStreamingText ?? true)
 										? (message?.done ?? false)
 										: true}
+									allowEmbeds={!readOnly}
 									{model}
 									onTaskClick={async (e) => {
 										console.log(e);
