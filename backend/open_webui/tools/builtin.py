@@ -2459,6 +2459,7 @@ async def grep_chat_files(
 ) -> str:
     """
     Search exact text across files attached to the current chat.
+    Regex uses RE2 syntax without lookarounds or backreferences.
     Pass file_id from the attached_files block to search one file.
 
     :param pattern: The text pattern to search for
@@ -2497,7 +2498,7 @@ async def grep_chat_files(
         if not files_to_search:
             return JSONCodec.dumps({'error': 'No accessible files found'})
 
-        return _grep_file_models(files_to_search, pattern, case_insensitive, count_only)
+        return await asyncio.to_thread(_grep_file_models, files_to_search, pattern, case_insensitive, count_only)
     except Exception as e:
         log.exception(f'grep_chat_files error: {e}')
         return JSONCodec.dumps({'error': str(e)})
@@ -2635,6 +2636,7 @@ async def grep_knowledge_files(
 ) -> str:
     """
     Search for exact text across knowledge files. Returns matching lines with line numbers.
+    Regex uses RE2 syntax without lookarounds or backreferences.
     Unlike query_knowledge_files (semantic/vector search), this performs exact string matching.
     Automatically detects regex patterns (e.g. "error|warn", "version \\d+").
     Helpful for literal strings, identifiers, error messages, or regex-style searches.
@@ -2737,7 +2739,7 @@ async def grep_knowledge_files(
         if not files_to_search:
             return JSONCodec.dumps({'error': 'No accessible files found'})
 
-        return _grep_file_models(files_to_search, pattern, case_insensitive, count_only)
+        return await asyncio.to_thread(_grep_file_models, files_to_search, pattern, case_insensitive, count_only)
 
     except SoevNotConfigured:
         raise
