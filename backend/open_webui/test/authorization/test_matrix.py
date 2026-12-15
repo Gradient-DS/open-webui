@@ -72,7 +72,7 @@ TOOL_CODE = 'class Tools:\n    pass\n'
 
 async def seed_resource(seeded, kind, public=False):
     from open_webui.models.access_grants import AccessGrants
-    from open_webui.models.knowledge import Knowledge
+    from open_webui.models.knowledge import Knowledge, KnowledgeFile
 
     names = {
         'chat': ('chats', 'Chat', {'title': 'original', 'chat': {'title': 'original'}, 'meta': {}}),
@@ -101,6 +101,17 @@ async def seed_resource(seeded, kind, public=False):
             from open_webui.models.files import Files
 
             await Files.update_file_metadata_by_id('target', {'collection_name': 'file-kb'}, db=db)
+            db.add(
+                KnowledgeFile(
+                    id='file-link',
+                    knowledge_id='file-kb',
+                    file_id='target',
+                    user_id='owner',
+                    created_at=1,
+                    updated_at=1,
+                )
+            )
+            await db.commit()
         if kind != 'chat':
             await AccessGrants.set_access_grants(
                 'knowledge' if kind == 'file' else kind,

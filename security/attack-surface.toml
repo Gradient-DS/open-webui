@@ -309,6 +309,8 @@ depends_on = []
 actor = "admin"
 
 [[parameter]]
+# GHSA-9cxp-636w-4997: file read/write/delete grants follow current associations only.
+# Removal negative controls and attached-file positive controls: test_stale_file_metadata_advisory.py.
 key = "file"
 name = "id"
 prefix = "/api/v1/files/{id}"
