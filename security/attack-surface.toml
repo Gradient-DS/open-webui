@@ -436,6 +436,8 @@ same_as = "active_function"
 key = "tool"
 name = "id"
 prefix = "/api/v1/tools/id/{id}"
+# GHSA-2h26-836q-4jh2: GET /api/v1/tools/export is writer-scoped even for a reader with export permission.
+# Owner/writer positive and reader/outsider negative controls: test_tool_export_advisory.py.
 description = "routers/tools.py:create_new_tools requires an identifier and a loadable Tools class; it inserts Tool.id and callable specs. Admin satisfies workspace.tools/workspace.tools_import; no package installation or external import is needed."
 via = "POST /api/v1/tools/create"
 body = { "id" = "attack_tool_{token}", "name" = "Attack tool", "content" = "from pydantic import BaseModel\n\nclass Tools:\n    class Valves(BaseModel):\n        label: str = \"seed\"\n    class UserValves(BaseModel):\n        label: str = \"seed\"\n    def __init__(self):\n        self.valves = self.Valves()\n    def echo(self, text: str) -> str:\n        return text\n", "meta" = {  } }
