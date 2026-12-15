@@ -1097,7 +1097,7 @@ json = { "is_active" = true }
 
 [[field]]
 route = "POST /api/v1/automations/{id}/update"
-description = "The benign body's placeholder RRULE failed to parse (400); the automation fixture's own name, prompt, model and RRULE update it in place."
+description = "GHSA-5w58-mwmh-vf2m and GHSA-whgc-vpjx-m3qh: recurrence evaluation runs in a cancellable process with a two-second budget; accepted whitespace spellings share one parsed frequency. test_recurrence_advisories.py covers impossible rules, heartbeat responsiveness and folded rules. The benign body's placeholder RRULE failed to parse (400); the automation fixture's own name, prompt, model and RRULE update it in place."
 json = { "name" = "attack-{token}", "data.prompt" = "Attack automation", "data.model_id" = "{model}", "data.rrule" = "FREQ=DAILY;INTERVAL=30" }
 
 [[field]]

@@ -3017,6 +3017,7 @@
   "SERPHouse API Key": "",
   "SERPHouse Domain": "",
   "SKILL.md references files not in the bundle: {{paths}}": "SKILL.md verwijst naar bestanden die niet in de bundel zitten: {{paths}}",
+  "Schedule took too long to evaluate; simplify its recurrence rule.": "Het berekenen van de planning duurt te lang. Vereenvoudig de herhalingsregel.",
   "Start a recording above. Your meetings appear here.": "Start hierboven een opname. Je vergaderingen verschijnen hier.",
   "STDOUT/STDERR": "STDOUT/STDERR",
   "Stop and create report": "Stoppen en verslag maken",
