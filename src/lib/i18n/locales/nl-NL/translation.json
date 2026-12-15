@@ -1637,6 +1637,8 @@
   "Format lines to detect inline math and styles.": "",
   "Formatting may be inconsistent from source.": "Formattering kan afwijken van de bron.",
   "Forward": "Doorsturen",
+  "Forward cookies": "Cookies doorsturen",
+  "Forward cookies from your Open WebUI request to this server.": "Stuur cookies van je Open WebUI-verzoek door naar deze server.",
   "Forwards system user OAuth access token to authenticate": "Stuurt het OAuth-toegangstoken van de systeemgebruiker door voor authenticatie",
   "Forwards system user session credentials to authenticate": "Stuurt de sessiegegevens van de systeemgebruiker door voor authenticatie",
   "Found documents": "Documenten gevonden",

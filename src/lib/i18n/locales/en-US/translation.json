@@ -1637,6 +1637,8 @@
   "Format lines to detect inline math and styles.": "",
   "Formatting may be inconsistent from source.": "",
   "Forward": "",
+  "Forward cookies": "",
+  "Forward cookies from your Open WebUI request to this server.": "",
   "Forwards system user OAuth access token to authenticate": "",
   "Forwards system user session credentials to authenticate": "",
   "Found documents": "",
