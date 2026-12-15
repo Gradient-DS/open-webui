@@ -7,15 +7,17 @@ for AI models to interact with knowledge bases using commands they already know.
 Re-exported through builtin.py for consistent imports.
 """
 
+import asyncio
 import contextvars
 import logging
 import re
 import shlex
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Optional
 
-import regex
+import re2
 from fastapi import Request
 
 from open_webui.env import (
@@ -30,12 +32,9 @@ log = logging.getLogger(__name__)
 DEFAULT_HEAD_LINES = 10
 DEFAULT_TAIL_LINES = 10
 
-# Matching time allowed per tool call. Backtracking cost is exponential in the length of the
-# matched text, so capping the pattern or the line does not bound it.
+# Total matching time allowed per tool call, checked between RE2's linear-time searches.
 MATCH_BUDGET_SECONDS = 2.0
-MAX_REGEX_QUANTIFIER_COUNT = 2_000
-MAX_REGEX_QUANTIFIER_EXPANSION = 100_000
-_COUNTED_QUANTIFIER_RE = re.compile(r'(?<!\\)\{(\d+)(?:,\d*)?\}')
+MAX_SEARCH_PATTERN_LENGTH = 4_096
 
 
 class MatchBudgetExceeded(Exception):
@@ -88,48 +87,36 @@ def normalize_regex(pattern: str) -> str:
     return pattern.replace('\\|', '|').replace('\|', '|')
 
 
-def validate_regex_quantifiers(pattern: str) -> str | None:
-    """Reject counted quantifiers that make regex compilation expand too much."""
-    quantifier_expansion = 1
-    for quantifier in _COUNTED_QUANTIFIER_RE.finditer(pattern):
-        count_text = quantifier.group(1)
-        count = int(count_text) if len(count_text) <= 6 else MAX_REGEX_QUANTIFIER_COUNT + 1
-        if count > MAX_REGEX_QUANTIFIER_COUNT:
-            return f'Regex quantifier counts over {MAX_REGEX_QUANTIFIER_COUNT:g} are not supported'
-
-        # ponytail: conservative expansion catches nested quantifier bombs without mirroring regex syntax.
-        quantifier_expansion *= max(count, 1)
-        if quantifier_expansion > MAX_REGEX_QUANTIFIER_EXPANSION:
-            return 'Regex quantifiers expand too much, lower the counts'
-
-    return None
-
-
 def build_matcher(pattern: str, case_insensitive: bool = False, use_regex: bool = False) -> tuple:
     """Build a matcher function. Returns (match_fn, error_str_or_None)."""
+    if len(pattern) > MAX_SEARCH_PATTERN_LENGTH:
+        return None, f'Search patterns over {MAX_SEARCH_PATTERN_LENGTH} characters are not supported'
+
     if not use_regex and is_regex_pattern(pattern):
         use_regex = True
 
     if use_regex:
         normalized = normalize_regex(pattern)
-        quantifier_error = validate_regex_quantifiers(normalized)
-        if quantifier_error:
-            return None, quantifier_error
         try:
-            re_flags = regex.IGNORECASE if case_insensitive else 0
-            compiled = regex.compile(normalized, re_flags)
-        except regex.error as e:
-            return None, f'Invalid regex: {e}'
+            options = re2.Options()
+            options.case_sensitive = not case_insensitive
+            options.max_mem = 1 << 20  # Bound compiled programs and the engine's matching cache to 1 MiB.
+            options.log_errors = False
+            compiled = re2.compile(normalized, options=options)
+        except re2.error as e:
+            return None, f'Invalid or unsupported regex (RE2 syntax): {e}'
 
         budget = _active_budget.get() or MatchBudget()
 
         def matches(line: str) -> bool:
             started = time.monotonic()
             try:
-                # A negative timeout disables it, so an exhausted budget must not reach search().
                 if budget.remaining <= 0:
                     raise TimeoutError
-                return bool(compiled.search(line, timeout=budget.remaining))
+                matched = bool(compiled.search(line))
+                if time.monotonic() - started >= budget.remaining:
+                    raise TimeoutError
+                return matched
             except TimeoutError:
                 raise MatchBudgetExceeded(f'Search exceeded {MATCH_BUDGET_SECONDS:g}s, narrow the pattern') from None
             finally:
@@ -716,6 +703,10 @@ async def _kb_tail(
     return result
 
 
+def _match_lines(content: str, matches: Callable[[str], bool]) -> list[tuple[int, str]]:
+    return [(i, line) for i, line in enumerate(content.split('\n'), 1) if matches(line)]
+
+
 async def _kb_grep(
     args: list[str], flags: set[str], user: dict, model_knowledge: list[dict] | None, piped_input: str | None = None
 ) -> str:
@@ -741,17 +732,14 @@ async def _kb_grep(
     count_only = 'c' in flags
     use_regex = 'E' in flags
 
-    _matches, err = build_matcher(pattern, case_insensitive, use_regex)
+    _matches, err = await asyncio.to_thread(build_matcher, pattern, case_insensitive, use_regex)
     if err:
         return err
 
     # Grep on piped input
     if piped_input is not None:
-        lines = piped_input.split('\n')
-        matched = []
-        for i, line in enumerate(lines, 1):
-            if _matches(line):
-                matched.append(f'{i}: {line}')
+        found = await asyncio.to_thread(_match_lines, piped_input, _matches)
+        matched = [f'{i}: {line}' for i, line in found]
         if count_only:
             return str(len(matched))
         if filenames_only:
@@ -767,11 +755,8 @@ async def _kb_grep(
         elif 'error' in resolved:
             return resolved['error']
         else:
-            lines = resolved['content'].split('\n')
-            matched = []
-            for i, line in enumerate(lines, 1):
-                if _matches(line):
-                    matched.append(f'{i}: {line}')
+            found = await asyncio.to_thread(_match_lines, resolved['content'], _matches)
+            matched = [f'{i}: {line}' for i, line in found]
 
             if count_only:
                 return f'{resolved["id"]}  {resolved["filename"]}: {len(matched)}'
@@ -822,11 +807,7 @@ async def _kb_grep(
         if not content:
             continue
 
-        lines = content.split('\n')
-        file_matches = []
-        for i, line in enumerate(lines, 1):
-            if _matches(line):
-                file_matches.append((i, line))
+        file_matches = await asyncio.to_thread(_match_lines, content, _matches)
 
         if file_matches:
             files_with_matches.append(file_info)

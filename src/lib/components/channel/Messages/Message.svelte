@@ -534,6 +534,7 @@
 						<div class="min-w-full {pending ? 'opacity-50' : ''}">
 							{#if hasStructuredOutput}
 								<StructuredOutputRenderer
+									allowEmbeds={false}
 									id={renderedMessageId}
 									output={messageOutput}
 									done={message?.meta?.done ?? false}
@@ -547,7 +548,7 @@
 										id={renderedMessageId}
 										content={message.content}
 										paragraphTag="span"
-										allowEmbeds={!!message?.meta?.model_id}
+										allowEmbeds={false}
 									/>
 								</span>{#if message.created_at !== message.updated_at && (message?.meta?.model_id ?? null) === null}<span
 										class="text-gray-500 text-[0.625rem] pl-1 self-center"
