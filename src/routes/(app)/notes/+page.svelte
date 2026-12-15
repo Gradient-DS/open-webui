@@ -15,28 +15,39 @@
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Sidebar from '$lib/components/icons/Sidebar.svelte';
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 
+	const title = $page.url.searchParams.get('title') ?? dayjs().format('YYYY-MM-DD');
+	const content = $page.url.searchParams.get('content') ?? '';
 	let loaded = false;
+	let showConfirm = false;
 
-	onMount(async () => {
+	onMount(() => {
 		if (
 			$page.url.searchParams.get('content') !== null ||
 			$page.url.searchParams.get('title') !== null
 		) {
-			const title = $page.url.searchParams.get('title') ?? dayjs().format('YYYY-MM-DD');
-			const content = $page.url.searchParams.get('content') ?? '';
-
-			const res = await createNoteHandler(title, content);
-
-			if (res) {
-				goto(`/notes/${res.id}`);
-			}
-			return;
+			showConfirm = true;
 		}
 
 		loaded = true;
 	});
 </script>
+
+<ConfirmDialog
+	bind:show={showConfirm}
+	title={$i18n.t('Create a new note')}
+	on:confirm={async () => {
+		const res = await createNoteHandler(title, content);
+		if (res) goto(`/notes/${res.id}`);
+		else showConfirm = true;
+	}}
+>
+	<div class="text-sm text-gray-500 whitespace-pre-wrap break-words max-h-60 overflow-auto">
+		<div class="font-medium">{title}</div>
+		{content}
+	</div>
+</ConfirmDialog>
 
 {#if loaded}
 	<div
