@@ -1,0 +1,139 @@
+# Our decision on every upstream Open WebUI security advisory that affects this
+# branch's upstream version (package.json "version").
+#
+# soev-gitops platform-ops/previder-prod/owui-advisories/check.py reads this file
+# at the commit each tenant (and NEO) runs. An affecting advisory without an
+# entry here files an issue in the Linear ISMS Triage; `--report` turns the
+# reasons below into the statement we give clients. So write `reason` for a
+# client: what the risk was and what we did, in one or two plain sentences.
+#
+# status: fixed (commits = the fix on this branch), not_affected (reason says
+# why the code path does not exist here), or accepted (with review_by, a date;
+# past it the check files again). Remove entries once the upstream version is
+# past the advisory's range.
+
+[[advisory]]
+id = "GHSA-2h26-836q-4jh2"
+status = "fixed"
+reason = "Read-only tool recipients could export source code that might contain credentials. Exports now require ownership or write access."
+commits = ["5b72e55d14"]
+
+[[advisory]]
+id = "GHSA-2rr4-q6pg-m5g3"
+status = "fixed"
+reason = "Token exchange could retain access after provider roles were revoked. It now checks roles from the validated provider token and refuses exchanges without the required role claims."
+commits = ["5643fc2b61"]
+
+[[advisory]]
+id = "GHSA-3vvh-g22g-jq6r"
+status = "fixed"
+reason = "Channel members could impersonate a webhook through message metadata. Message creation and editing now discard client-supplied metadata while preserving server metadata."
+commits = ["fc947078a6"]
+
+[[advisory]]
+id = "GHSA-5w58-mwmh-vf2m"
+status = "fixed"
+reason = "An impossible recurrence rule could stall the application. Schedule evaluation now runs in a separate cancellable process with a two-second limit, and the scheduler skips rules that time out."
+commits = ["f271072130"]
+
+[[advisory]]
+id = "GHSA-6fjc-5cg3-mgvh"
+status = "fixed"
+reason = "Forking a chat could add it to a folder after write access was revoked. A fork now keeps its folder only when the caller can still write there."
+commits = ["f7cb8360b1"]
+
+[[advisory]]
+id = "GHSA-6g45-8g27-fh8q"
+status = "fixed"
+reason = "An open terminal could remain usable after access was revoked. Terminal WebSockets now recheck the token, user role, connection and access every ten seconds and close when a check fails."
+commits = ["de4e619fb4"]
+
+[[advisory]]
+id = "GHSA-9cxp-636w-4997"
+status = "fixed"
+reason = "Cached file metadata could preserve knowledge-base access after a file was removed. File access now follows current associations rather than the cached collection name."
+commits = ["14eb88a603"]
+
+[[advisory]]
+id = "GHSA-9wj4-mcm3-ppj6"
+status = "fixed"
+reason = "User-authored Markdown tool embeds could run scripts. Embed rendering now requires explicit caller permission, propagated through every renderer and disabled for shared views and channel messages."
+commits = ["c6619ebbe3"]
+
+[[advisory]]
+id = "GHSA-f9xp-mfmq-x6cg"
+status = "fixed"
+reason = "A malicious DOCX preview could run scripts and steal the viewer’s session. The preview now skips embedded HTML parts and removes unsafe link targets."
+commits = ["df61061b81"]
+
+[[advisory]]
+id = "GHSA-gfjp-5hc9-852r"
+status = "fixed"
+reason = "File-search pattern matching could block other requests. Searches now compile and match outside the event loop using a linear-time engine."
+commits = ["ef93509c01"]
+
+[[advisory]]
+id = "GHSA-gqfh-jxvw-74rp"
+status = "fixed"
+reason = "OAuth connections could disclose browser session cookies to remote servers. Cookie forwarding is now a separate administrator setting that defaults off for provider connections, tool servers and terminals."
+commits = ["ea332ccc19"]
+
+[[advisory]]
+id = "GHSA-gww9-mhgj-pfqh"
+status = "fixed"
+reason = "Nested search repetitions could exhaust memory during pattern compilation. Search patterns now use RE2 with a fixed memory budget and a length limit."
+commits = ["ef93509c01"]
+
+[[advisory]]
+id = "GHSA-hm62-64q2-6gxw"
+status = "fixed"
+reason = "Explicit provider indexes could bypass the normal backend selection rules. Listing handlers now require an administrator for both query and path indexes; inference indexes remain checked independently of model-access bypass."
+commits = ["0d5906f540"]
+
+[[advisory]]
+id = "GHSA-jx3w-3pqq-7f3w"
+status = "fixed"
+reason = "An unrelated directory ID could expose another knowledge base’s structure. Directory filters, parents, uploads and breadcrumb walks are now scoped to the authorized knowledge base, including the fork’s platform adapter and path bridge."
+commits = ["e7193bda2e"]
+
+[[advisory]]
+id = "GHSA-q46m-r89w-j74p"
+status = "fixed"
+reason = "Terminal users could reach administrator APIs using the connection’s shared key. The proxy now blocks administrator paths after URL normalization and refuses upstream redirects."
+commits = ["69b1ed3695"]
+
+[[advisory]]
+id = "GHSA-qpqv-xwg8-cqpj"
+status = "fixed"
+reason = "A shared citation could open a script URL in the viewer’s session. Citation embeds now allow only HTTP, HTTPS or protocol-relative URLs and otherwise open the safe citation dialog."
+commits = ["2e1fcdfd41"]
+
+[[advisory]]
+id = "GHSA-vmv4-587g-282m"
+status = "fixed"
+reason = "Crafted links could submit prompts or create notes as the signed-in user. URL prompts now only fill the composer, and note creation, content loading and voice calls require confirmation."
+commits = ["c81831b4f6"]
+
+[[advisory]]
+id = "GHSA-vpq8-f445-hcq7"
+status = "fixed"
+reason = "An external website could request authenticated data through community stats messages. Messages and replies are now restricted to community origins, and chat IDs are encoded as a single URL segment."
+commits = ["8c063198ab"]
+
+[[advisory]]
+id = "GHSA-w8j8-jv6j-3m47"
+status = "fixed"
+reason = "Compressed remote images could exhaust memory before the size check. Fetches now disable automatic decompression, request identity encoding and reject compressed responses while retaining streaming size checks."
+commits = ["6e2a18c917"]
+
+[[advisory]]
+id = "GHSA-wf9m-46cp-c6h6"
+status = "fixed"
+reason = "Script links in Markdown and citations could steal a viewer’s session. Rendered links now allow only HTTP, HTTPS, mail and telephone schemes or relative URLs, including the fork’s custom citation links."
+commits = ["79c40ba1fa"]
+
+[[advisory]]
+id = "GHSA-whgc-vpjx-m3qh"
+status = "fixed"
+reason = "Whitespace-folded recurrence rules could evade frequency checks and stall the application. The parser now follows the calendar library’s whitespace rules and all schedule evaluation has a process time limit."
+commits = ["f271072130"]

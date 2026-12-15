@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { COMMUNITY_ORIGINS } from '$lib/constants';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
 	import { config, models, settings } from '$lib/stores';
@@ -103,7 +104,7 @@
 	onMount(() => {
 		const handleMessageEvent = async (event: MessageEvent) => {
 			if (
-				!['https://openwebui.com', 'https://www.openwebui.com', 'http://localhost:9999'].includes(
+				!COMMUNITY_ORIGINS.includes(
 					event.origin
 				)
 			) {

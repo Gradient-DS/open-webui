@@ -122,6 +122,7 @@ from open_webui.config import (
 )
 from open_webui.services.model_request_bodies import chat_completion_body, embeddings_body, messages_body
 from open_webui.constants import ERROR_MESSAGES, TASKS
+from open_webui.utils.recurrence import RecurrenceEvaluationTimeout
 from open_webui.soev.acting import install
 from open_webui.soev import capabilities, meeting_knowledge, model_catalog, system_prompt
 from open_webui.soev.availability import SoevNotConfigured
@@ -717,6 +718,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 install(app)
+
+
+@app.exception_handler(RecurrenceEvaluationTimeout)
+async def recurrence_timeout_handler(request: Request, exc: RecurrenceEvaluationTimeout):
+    return JSONResponse(status_code=400, content={'detail': str(exc)})
+
 
 # Used by readiness checks to gate traffic until startup work is done.
 app.state.startup_complete = False

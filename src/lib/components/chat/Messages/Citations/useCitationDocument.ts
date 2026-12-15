@@ -1,4 +1,5 @@
 // [Gradient] Citation document helpers shared by both presentation hosts.
+import { isValidHttpUrl } from '$lib/utils';
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 import { rectsFromMetadata } from '$lib/utils/citationRects';
 import { officeKind } from '$lib/utils/officePreview';
@@ -37,9 +38,9 @@ export function resolveExternalUrl(
 	documents: CitationDocument[]
 ): string | null {
 	const url = citation?.source?.url;
-	if (typeof url === 'string' && url.includes('http')) return url;
+	if (isValidHttpUrl(url)) return url;
 	const sourceUrl = documents[0]?.metadata?.source_url;
-	return typeof sourceUrl === 'string' && sourceUrl.includes('http') ? sourceUrl : null;
+	return isValidHttpUrl(sourceUrl) ? sourceUrl : null;
 }
 
 export const isDocumentSnippet = (snippet: CitationDocument | undefined): boolean =>
@@ -87,7 +88,7 @@ export const getTextFragmentUrl = (doc: CitationDocument): string | null => {
 
 	const baseUrl = file_id
 		? `${WEBUI_API_BASE_URL}/files/${file_id}/content${page !== undefined ? `#page=${Number(page) + 1}` : ''}`
-		: sourceUrl?.includes('http')
+		: isValidHttpUrl(sourceUrl)
 			? sourceUrl
 			: null;
 
