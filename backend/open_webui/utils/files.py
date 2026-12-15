@@ -53,6 +53,16 @@ _IMAGE_MIME_FALLBACK = {
 async def get_image_base64_from_url(url: str, user=None) -> Optional[str]:
     try:
         if url.startswith('http'):
+            from open_webui.models.config import Config
+
+            max_bytes = None
+            try:
+                max_size_mb = int(await Config.get('rag.file.max_size') or 0)
+            except (TypeError, ValueError):
+                max_size_mb = 0
+            if max_size_mb > 0:
+                max_bytes = max_size_mb * 1024 * 1024
+
             # Validate URL to prevent SSRF attacks against local/private networks.
             # allow_redirects=False prevents redirect-based SSRF: validate_url() is
             # called only on the originally-submitted URL; following 3xx redirects
@@ -63,10 +73,23 @@ async def get_image_base64_from_url(url: str, user=None) -> Optional[str]:
             # rebinding DNS answer that passed validate_url cannot reach an internal address.
             async with get_ssrf_safe_session() as session:
                 async with session.get(
-                    url, ssl=AIOHTTP_CLIENT_SESSION_SSL, allow_redirects=AIOHTTP_CLIENT_ALLOW_REDIRECTS
+                    url,
+                    ssl=AIOHTTP_CLIENT_SESSION_SSL,
+                    allow_redirects=AIOHTTP_CLIENT_ALLOW_REDIRECTS,
+                    headers={'Accept-Encoding': 'identity'},
                 ) as response:
                     response.raise_for_status()
-                    image_data = await response.read()
+                    # Accept-Encoding is only a request; the sender can still compress and pick our decompressed size.
+                    encodings = response.headers.getall('Content-Encoding', ())
+                    if any(encoding.lower() not in ('', 'identity') for encoding in encodings):
+                        return None
+                    image_data = bytearray()
+                    total = 0
+                    async for chunk in response.content.iter_chunked(64 * 1024):
+                        total += len(chunk)
+                        if max_bytes is not None and total > max_bytes:
+                            return None
+                        image_data.extend(chunk)
                     encoded_string = base64.b64encode(image_data).decode('utf-8')
                     content_type = response.headers.get('Content-Type', 'image/png')
                     return f'data:{content_type};base64,{encoded_string}'
