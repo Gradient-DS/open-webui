@@ -848,7 +848,11 @@ class SoevKnowledgeTable:
                 rows.append(directory)
         return rows
 
-    async def get_directory_breadcrumbs(self, directory_id, db=None):
+    async def get_directory_breadcrumbs(self, knowledge_id, directory_id, db=None):
+        try:
+            self._directory_path(knowledge_id, directory_id)
+        except ValueError:
+            return []
         return await self._breadcrumbs(directory_id)
 
     async def get_files_with_directory_ids(self, knowledge_id, db=None):

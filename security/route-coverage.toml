@@ -43,7 +43,7 @@ reason = "Never attempted: every owner pass skips it because `client_id` is decl
 
 [[waived]]
 id = "POST /api/v1/auths/oauth/{provider}/token/exchange"
-reason = "Never attempted: every owner pass skips it because `provider` is declared unseedable (attack-surface.toml, key oauth_exchange_provider). auths.py:token_exchange needs an environment-registered OAUTH_PROVIDERS entry and an access token from its issuer; neither can be created through the application's HTTP API. Closes with an OIDC issuer stub."
+reason = "Never attempted: every owner pass skips it because `provider` is declared unseedable (attack-surface.toml, key oauth_exchange_provider). GHSA-2rr4-q6pg-m5g3: token exchange refuses absent or disallowed role claims under role management; offline refusal/allow controls are in test_oauth_exchange_roles_advisory.py. auths.py:token_exchange needs an environment-registered OAUTH_PROVIDERS entry and an access token from its issuer; neither can be created through the application's HTTP API. Closes with an OIDC issuer stub."
 
 [[waived]]
 id = "DELETE /api/v1/auths/oauth/sessions/{provider}"

@@ -1048,7 +1048,7 @@
 
 	const windowMessageEventHandler = async (event) => {
 		if (
-			!['https://openwebui.com', 'https://www.openwebui.com', 'http://localhost:9999'].includes(
+			!COMMUNITY_ORIGINS.includes(
 				event.origin
 			)
 		) {

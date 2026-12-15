@@ -803,7 +803,7 @@ async def test_create_directory_is_a_folder_mkdir(env):
     assert [d.name for d in await env.store.get_directories('kb', first.id)] == ['b']
     assert {d.name for d in await env.store.get_all_directories('kb')} == {'a', 'b'}
     assert (await env.store.get_directory_by_id(second.id)).parent_id == first.id
-    assert [d.id for d in await env.store.get_directory_breadcrumbs(second.id)] == [first.id, second.id]
+    assert [d.id for d in await env.store.get_directory_breadcrumbs('kb', second.id)] == [first.id, second.id]
     assert await env.store._find_or_create_directory(None, 'kb', first.id, 'b', 'alice') == second.id
 
 
@@ -1403,3 +1403,11 @@ async def test_a_synced_document_is_left_to_its_source(env):
     await env.store.reset_knowledge_by_id('kb', include_directories=False)
     deleted = [r.url.path for r in env.api.requests if r.method == 'DELETE']
     assert sorted(deleted) == ['/v1/collections/kb/documents/catalog', '/v1/collections/kb/documents/f1']
+
+
+@pytest.mark.asyncio
+async def test_breadcrumbs_refuse_another_collection_before_fetching(env):
+    identifier = env.projection.directory_id('other-kb', ('secret',))
+    before = len(env.api.requests)
+    assert await env.store.get_directory_breadcrumbs('kb', identifier) == []
+    assert len(env.api.requests) == before

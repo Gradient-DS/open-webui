@@ -1170,6 +1170,7 @@
 								{:else}
 									<div class="w-full min-w-0 my-1">
 										<ContentRenderer
+											allowEmbeds={!readOnly}
 											id={`${chatId}-${message.id}-prose-${blockIdx}`}
 											content={block.text}
 											sources={message.sources}
@@ -1242,7 +1243,7 @@
 							</div>
 						{/if}
 
-						{#if message?.embeds && message.embeds.length > 0}
+						{#if !readOnly && message?.embeds && message.embeds.length > 0}
 							<div
 								class="my-1 w-full flex overflow-x-auto gap-2 flex-wrap"
 								id={`${message.id}-embeds-container`}
@@ -1372,6 +1373,7 @@
 									{editCodeBlock}
 									{topPadding}
 									done={message?.done ?? false}
+									allowEmbeds={!readOnly}
 									{model}
 									onTaskClick={async (e) => {
 										console.log(e);

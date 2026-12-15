@@ -28,6 +28,8 @@
 # Full export snapshots protect every pass and every mutating request, without
 # selecting keys or excluding routes. Startup recovers interrupted snapshots and
 # corpus values from older runs before resolving any fixtures.
+# GHSA-hm62-64q2-6gxw: explicit provider indexes require admin on both path and query forms.
+# Existing path classifications remain admin-gated; test_provider_index_advisory.py covers the query bypass.
 preserve_configuration = true
 
 # Configuration a tenant admin can switch on at runtime but the stack cannot set
@@ -100,7 +102,7 @@ actor = "admin"
 key = "chat_fork"
 name = "id"
 prefix = "/api/v1/chats/{id}/fork"
-description = "routers/chats.py refuses to fork a chat whose last response is still running (409); the chat fixture's tool call is pending on purpose, so fork gets its own finished chat."
+description = "GHSA-6fjc-5cg3-mgvh: forks inherit a folder only with current write access; test_fork_folder_advisory.py covers read/write recipients. routers/chats.py refuses to fork a chat whose last response is still running (409); the chat fixture's tool call is pending on purpose, so fork gets its own finished chat."
 via = "POST /api/v1/chats/new"
 body = { "folder_id" = "{folder}", "chat" = { "title" = "attack-fork-{token}", "models" = ["{model}"], "history" = { "currentId" = "fork_{token}", "messages" = { "fork_{token}" = { "id" = "fork_{token}", "role" = "assistant", "model" = "{model}", "content" = "Attack fork message.", "done" = true, "childrenIds" = [] } } } } }
 extract = "id"
@@ -278,6 +280,8 @@ actor = "admin"
 
 [[parameter]]
 backed_by = "soev-solutions"
+# GHSA-jx3w-3pqq-7f3w: directory filters, parents and upload placement must belong to the URL knowledge base.
+# Cross-collection refusals plus SQL/platform breadcrumb controls: test_directory_scope_advisory.py, test_knowledge_store.py.
 key = "directory"
 name = "dir_id"
 prefix = "/api/v1/knowledge/{id}/dirs/{dir_id}"
@@ -309,6 +313,8 @@ depends_on = []
 actor = "admin"
 
 [[parameter]]
+# GHSA-9cxp-636w-4997: file read/write/delete grants follow current associations only.
+# Removal negative controls and attached-file positive controls: test_stale_file_metadata_advisory.py.
 key = "file"
 name = "id"
 prefix = "/api/v1/files/{id}"
@@ -436,6 +442,8 @@ same_as = "active_function"
 key = "tool"
 name = "id"
 prefix = "/api/v1/tools/id/{id}"
+# GHSA-2h26-836q-4jh2: GET /api/v1/tools/export is writer-scoped even for a reader with export permission.
+# Owner/writer positive and reader/outsider negative controls: test_tool_export_advisory.py.
 description = "routers/tools.py:create_new_tools requires an identifier and a loadable Tools class; it inserts Tool.id and callable specs. Admin satisfies workspace.tools/workspace.tools_import; no package installation or external import is needed."
 via = "POST /api/v1/tools/create"
 body = { "id" = "attack_tool_{token}", "name" = "Attack tool", "content" = "from pydantic import BaseModel\n\nclass Tools:\n    class Valves(BaseModel):\n        label: str = \"seed\"\n    class UserValves(BaseModel):\n        label: str = \"seed\"\n    def __init__(self):\n        self.valves = self.Valves()\n    def echo(self, text: str) -> str:\n        return text\n", "meta" = {  } }
@@ -556,7 +564,7 @@ fresh = false
 key = "terminal"
 name = "server_id"
 prefix = "/api/v1/terminals/{server_id}"
-description = "routers/configs.py:import_config registers a fresh terminal_server.connections entry; terminals.py:proxy_terminal selects it by id. The dedicated terminal config endpoint has an environment feature gate that is off in CI; config import and the proxy are reachable. Merge existing connections and verify the stub OpenAPI through the proxy."
+description = "routers/configs.py:import_config registers a fresh terminal_server.connections entry; terminals.py:proxy_terminal selects it by id. The dedicated terminal config endpoint has an environment feature gate that is off in CI; config import and the proxy are reachable. Merge existing connections and verify the stub OpenAPI through the proxy. GHSA-gqfh-jxvw-74rp: OAuth sends only the provider token unless the admin explicitly opts in to forward_cookies; provider, tool and terminal controls are in test_oauth_cookie_forwarding_advisory.py."
 seeded_by = "seed_terminal"
 depends_on = []
 actor = "admin"
@@ -566,7 +574,7 @@ url = "http://stub:8000"
 key = "terminal_path"
 name = "path"
 prefix = "/api/v1/terminals/{server_id}/{path}"
-description = "terminals.py proxies a relative upstream path; openapi.json exists on the CI stub and is checked through the newly registered connection."
+description = "terminals.py refuses administrator policies/status/terminal lifecycle paths and redirects (GHSA-q46m-r89w-j74p); it proxies other relative paths. openapi.json exists on the CI stub and is checked through the newly registered connection."
 seeded_by = "upstream_path"
 depends_on = ["terminal"]
 probe = "/api/v1/terminals/{terminal}/openapi.json"
@@ -1082,12 +1090,14 @@ json = { "model" = "{upstream_model}", "input" = "Attack probe {token}" }
 
 [[field]]
 route = "POST /api/v1/channels/{id}/members/active"
+# GHSA-3vvh-g22g-jq6r: client message create/edit bodies cannot set meta; webhook/model identities are server-owned.
+# Owner post/edit and preserved server metadata controls: test_channel_metadata_advisory.py.
 description = "routers/channels.py:update_is_active_member_by_id_and_user_id sets the caller's own membership active flag. The benign body's false deactivated the owner's membership, and every later message route answered 403 to the owner (the five channel owner-control gaps)."
 json = { "is_active" = true }
 
 [[field]]
 route = "POST /api/v1/automations/{id}/update"
-description = "The benign body's placeholder RRULE failed to parse (400); the automation fixture's own name, prompt, model and RRULE update it in place."
+description = "GHSA-5w58-mwmh-vf2m and GHSA-whgc-vpjx-m3qh: recurrence evaluation runs in a cancellable process with a two-second budget; accepted whitespace spellings share one parsed frequency. test_recurrence_advisories.py covers impossible rules, heartbeat responsiveness and folded rules. The benign body's placeholder RRULE failed to parse (400); the automation fixture's own name, prompt, model and RRULE update it in place."
 json = { "name" = "attack-{token}", "data.prompt" = "Attack automation", "data.model_id" = "{model}", "data.rrule" = "FREQ=DAILY;INTERVAL=30" }
 
 [[field]]
@@ -1265,7 +1275,7 @@ reason = "An incoming webhook: the token in the path is the credential, so whoev
 [[shared]]
 route = "GET /api/v1/terminals/{server_id}/{path}"
 allow = ["same-object"]
-reason = "The seeded terminal server is an admin-registered connection with no access grant, which terminals.py serves to every user; the answer comes from the shared backend."
+reason = "GHSA-6g45-8g27-fh8q: raw terminal WebSockets recheck token, role, connection and grant every ten seconds. The seeded terminal server is an admin-registered connection with no access grant, which terminals.py serves to every user; the answer comes from the shared backend."
 
 [[shared]]
 route = "OPTIONS /api/v1/terminals/{server_id}/{path}"

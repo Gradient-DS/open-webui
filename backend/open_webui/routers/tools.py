@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import re
 import time
-from pathlib import Path
 from typing import Optional
 
 import aiohttp
@@ -17,7 +16,6 @@ from open_webui.models.access_grants import AccessGrants
 from open_webui.models.config import Config
 from open_webui.services.remaining_request_bodies import access_grants_body
 from open_webui.models.groups import Groups
-from open_webui.models.oauth_sessions import OAuthSessions
 from open_webui.models.tools import (
     ToolAccessResponse,
     ToolForm,
@@ -345,6 +343,7 @@ async def export_tools(
     return await Tools.get_tools(
         db=db,
         user_id=None if bypass_access_control else user.id,
+        permission='write',
     )
 
 

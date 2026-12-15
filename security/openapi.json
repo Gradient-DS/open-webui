@@ -16513,6 +16513,11 @@
             "default": true,
             "title": "Enabled"
           },
+          "forward_cookies": {
+            "default": false,
+            "title": "Forward Cookies",
+            "type": "boolean"
+          },
           "id": {
             "anyOf": [
               {
@@ -17292,6 +17297,11 @@
               }
             ],
             "title": "Config"
+          },
+          "forward_cookies": {
+            "default": false,
+            "title": "Forward Cookies",
+            "type": "boolean"
           },
           "headers": {
             "anyOf": [

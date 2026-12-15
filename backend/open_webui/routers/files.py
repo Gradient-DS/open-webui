@@ -178,8 +178,13 @@ async def process_uploaded_file(
                 # path-based tree UI. Lazy import breaks the routers import cycle.
                 from open_webui.routers.knowledge import derive_relative_path_from_directory
 
-                directory_id = file_metadata.get('directory_id') if isinstance(file_metadata, dict) else None
-                await derive_relative_path_from_directory(file_item.id, directory_id, db=db_session)
+                directory_id = (file_metadata.get('directory_id') if isinstance(file_metadata, dict) else None) or None
+                if directory_id:
+                    directory = await Knowledges.get_directory_by_id(directory_id, db=db_session)
+                    if not directory or directory.knowledge_id != knowledge_id:
+                        log.warning('Ignoring directory outside knowledge %s', knowledge_id)
+                        directory_id = None
+                await derive_relative_path_from_directory(knowledge_id, file_item.id, directory_id, db=db_session)
                 knowledge_file = await Knowledges.add_file_to_knowledge_by_id(
                     knowledge_id=knowledge_id,
                     file_id=file_item.id,

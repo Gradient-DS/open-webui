@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { COMMUNITY_ORIGINS } from '$lib/constants';
 	import dayjs from 'dayjs';
 	import relativeTime from 'dayjs/plugin/relativeTime';
 	import { toast } from 'svelte-sonner';
@@ -306,7 +307,7 @@
 
 		const onMessage = async (event: MessageEvent) => {
 			if (
-				!['https://openwebui.com', 'https://www.openwebui.com', 'http://localhost:9999'].includes(
+				!COMMUNITY_ORIGINS.includes(
 					event.origin
 				)
 			) {
