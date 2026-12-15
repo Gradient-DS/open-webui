@@ -8,6 +8,7 @@
 	import PDFViewer from '$lib/components/common/PDFViewer.svelte';
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import { settings, config } from '$lib/stores';
+	import { isValidHttpUrl } from '$lib/utils';
 	import { getFileContentById } from '$lib/apis/files';
 	import { renderDocxHtml, readWorkbook, renderSheetHtml } from '$lib/utils/officePreview';
 	import { highlightDocx, scrollToFirstDocxHighlight } from '$lib/utils/citationDomHighlight';
@@ -105,9 +106,9 @@
 	// Drives the "open original page" affordance shown alongside the download.
 	$: externalUrl = (() => {
 		const u = citation?.source?.url;
-		if (typeof u === 'string' && u.includes('http')) return u;
+		if (typeof u === 'string' && isValidHttpUrl(u)) return u;
 		const v = mergedDocuments?.[0]?.metadata?.source_url;
-		if (typeof v === 'string' && v.includes('http')) return v;
+		if (typeof v === 'string' && isValidHttpUrl(v)) return v;
 		return null;
 	})();
 
@@ -309,7 +310,7 @@
 
 		const baseUrl = file_id
 			? `${WEBUI_API_BASE_URL}/files/${file_id}/content${page !== undefined ? `#page=${page + 1}` : ''}`
-			: sourceUrl?.includes('http')
+			: isValidHttpUrl(sourceUrl)
 				? sourceUrl
 				: null;
 
@@ -587,7 +588,7 @@
 									<div
 										class=" text-sm font-medium dark:text-gray-300 flex items-center gap-2 w-fit mb-1"
 									>
-										{#if document.source?.url?.includes('http')}
+										{#if isValidHttpUrl(document.source?.url)}
 											{@const snippetUrl = getTextFragmentUrl(document)}
 											{#if snippetUrl}
 												<a
