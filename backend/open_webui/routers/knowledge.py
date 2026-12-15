@@ -135,6 +135,7 @@ def external_knowledge_error():
 
 
 async def derive_relative_path_from_directory(
+    knowledge_id: str,
     file_id: str,
     directory_id: Optional[str],
     db: Optional[AsyncSession] = None,
@@ -153,7 +154,7 @@ async def derive_relative_path_from_directory(
     """
     if not directory_id:
         return
-    breadcrumbs = await Knowledges.get_directory_breadcrumbs(directory_id, db=db)
+    breadcrumbs = await Knowledges.get_directory_breadcrumbs(knowledge_id, directory_id, db=db)
     if not breadcrumbs:
         return
     file = await Files.get_file_by_id(file_id, db=db)
@@ -163,6 +164,24 @@ async def derive_relative_path_from_directory(
     dir_path = '/'.join(directory.name for directory in breadcrumbs)
     relative_path = f'{dir_path}/{filename}' if dir_path else filename
     await Files.update_file_metadata_by_id(file_id, {'relative_path': relative_path}, db=db)
+
+
+async def _verify_directory_in_knowledge(
+    id: str,
+    directory_id: str | None,
+    db: AsyncSession,
+    detail: str = ERROR_MESSAGES.NOT_FOUND,
+):
+    """Verify a caller-supplied directory belongs to the knowledge base in the URL. Unset means the root level."""
+    if not directory_id:
+        return None
+
+    directory = await Knowledges.get_directory_by_id(directory_id, db=db)
+    if not directory or directory.knowledge_id != id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=detail,
+        )
 
 
 @router.get('/', response_model=KnowledgeAccessListResponse)
@@ -1493,6 +1512,8 @@ async def add_file_to_knowledge_by_id(
                 detail=f'This knowledge base has reached the {KNOWLEDGE_MAX_FILE_COUNT}-file limit.',
             )
 
+    await _verify_directory_in_knowledge(id, form_data.directory_id, db, detail='Target directory not found.')
+
     file = await Files.get_file_by_id(form_data.file_id, db=db)
     if not file:
         raise HTTPException(
@@ -1529,7 +1550,7 @@ async def add_file_to_knowledge_by_id(
         # D2 bridge: derive relative_path from the directory placement so the
         # file surfaces in the fork's path-based tree UI (add_file_to_knowledge_by_id
         # mirrors relative_path from file.meta onto the join row).
-        await derive_relative_path_from_directory(form_data.file_id, form_data.directory_id, db=db)
+        await derive_relative_path_from_directory(id, form_data.file_id, form_data.directory_id, db=db)
 
         # Add file to knowledge base
         await Knowledges.add_file_to_knowledge_by_id(
@@ -2189,6 +2210,10 @@ async def sync_knowledge_cleanup(
         if not file:
             continue
 
+        # Only clean up files that belong to this knowledge base.
+        if not await Knowledges.has_file(id, file_id, db=db):
+            continue
+
         await Knowledges.remove_file_from_knowledge_by_id(id, file_id, db=db)
 
         try:
@@ -2284,6 +2309,9 @@ async def add_files_to_knowledge_batch(
                 ),
             )
 
+    for directory_id in {form.directory_id for form in form_data if form.directory_id}:
+        await _verify_directory_in_knowledge(id, directory_id, db, detail='Target directory not found.')
+
     # Batch-fetch all files to avoid N+1 queries
     log.info(f'files/batch/add - {len(form_data)} files')
     file_ids = [form.file_id for form in form_data]
@@ -2341,7 +2369,7 @@ async def add_files_to_knowledge_batch(
     dir_map = {form.file_id: form.directory_id for form in new_entries}
     for file_id in successful_file_ids:
         # D2 bridge: derive relative_path from the directory placement.
-        await derive_relative_path_from_directory(file_id, dir_map.get(file_id), db=db)
+        await derive_relative_path_from_directory(id, file_id, dir_map.get(file_id), db=db)
         await Knowledges.add_file_to_knowledge_by_id(
             knowledge_id=id,
             file_id=file_id,
@@ -2474,6 +2502,8 @@ async def create_knowledge_directory(
 ):
     await _verify_knowledge_write_access(id, user, db)
 
+    await _verify_directory_in_knowledge(id, form_data.parent_id, db, detail='Parent directory not found.')
+
     directory = await Knowledges.create_directory(
         knowledge_id=id,
         name=form_data.name,
@@ -2514,6 +2544,10 @@ async def update_knowledge_directory(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=ERROR_MESSAGES.NOT_FOUND,
         )
+
+    # '__unset__' leaves the parent alone, None moves the directory to the root
+    if form_data.parent_id not in (None, '__unset__'):
+        await _verify_directory_in_knowledge(id, form_data.parent_id, db, detail='Parent directory not found.')
 
     result = await Knowledges.update_directory(
         directory_id=dir_id,
