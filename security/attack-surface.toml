@@ -1090,6 +1090,8 @@ json = { "model" = "{upstream_model}", "input" = "Attack probe {token}" }
 
 [[field]]
 route = "POST /api/v1/channels/{id}/members/active"
+# GHSA-3vvh-g22g-jq6r: client message create/edit bodies cannot set meta; webhook/model identities are server-owned.
+# Owner post/edit and preserved server metadata controls: test_channel_metadata_advisory.py.
 description = "routers/channels.py:update_is_active_member_by_id_and_user_id sets the caller's own membership active flag. The benign body's false deactivated the owner's membership, and every later message route answered 403 to the owner (the five channel owner-control gaps)."
 json = { "is_active" = true }
 
