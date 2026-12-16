@@ -118,6 +118,22 @@ def test_a_login_starts_one_silent_attempt_for_the_first_microsoft_connection_ne
     assert api.settings[silent_connect.SETTINGS_KEY]['inflight']['connection'] == 'c-onedrive'
 
 
+def test_a_service_that_is_off_is_passed_over_and_keeps_its_attempt(api):
+    """The next service still gets its turn, and the first one is tried once it is on again."""
+    refused = {'code': 'policy_forbids', 'detail': 'This service is turned off', 'constraint': 'external_service:off'}
+    queue_hop(api, 'c-mail')
+    problem = {'content-type': 'application/problem+json'}
+    api.responses.insert(1, httpx.Response(403, json=refused, headers=problem))
+    assert login(api) == START.format('c-mail')
+    assert [request.url.path for request in api.requests[1:]] == [
+        '/v1/connections/c-onedrive/authorize',
+        '/v1/connections/c-mail/authorize',
+    ]
+    assert api.settings[silent_connect.SETTINGS_KEY]['tried'] == ['c-mail']
+    queue_hop(api, 'c-onedrive')
+    assert login(api) == START.format('c-onedrive')
+
+
 def test_the_chain_tries_each_connection_once_and_then_lands_in_the_app(api):
     """Done continues with the next connection, then the sign-in landing; nothing is tried twice."""
     queue_hop(api, 'c-onedrive')
