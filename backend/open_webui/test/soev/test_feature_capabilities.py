@@ -10,17 +10,22 @@ from open_webui.utils import agent_v2
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('feature', [capabilities.LIVE_DOCUMENTS, capabilities.LIVE_MAIL])
+@pytest.mark.parametrize(
+    ('feature', 'check'),
+    [
+        (capabilities.LIVE_DOCUMENTS_SEARCH, agent_v2._live_documents_allowed),
+        (capabilities.LIVE_MAIL, agent_v2._live_mail_allowed),
+    ],
+)
 @pytest.mark.parametrize('present', [False, True])
-@pytest.mark.parametrize('enabled', [False, True])
-async def test_live_tool_admission(monkeypatch, platform_capabilities, feature, present, enabled):
+async def test_live_tools_follow_the_platform_alone(monkeypatch, platform_capabilities, feature, check, present):
+    """The platform has the one switch per external service; no tenant setting is asked here."""
     monkeypatch.setattr(config, 'SOEV_API_URL', 'https://soev.invalid')
     monkeypatch.setattr(env, 'AGENT_API_ENABLED', True)
     if not present:
         platform_capabilities.discard(feature)
-    monkeypatch.setattr(agent_v2.Config, 'get', AsyncMock(return_value=enabled))
-    check = agent_v2._live_mail_allowed if feature == capabilities.LIVE_MAIL else agent_v2._live_documents_allowed
-    assert await check() is (present and enabled)
+    monkeypatch.setattr(agent_v2.Config, 'get', AsyncMock(side_effect=AssertionError('no setting decides this')))
+    assert await check() is present
     monkeypatch.setattr(env, 'AGENT_API_ENABLED', False)
     assert not await check()
 
@@ -73,8 +78,6 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     monkeypatch.setattr(main.Users, 'get_user_by_id', AsyncMock(return_value=alice))
     monkeypatch.setattr(main.model_catalog, 'default_models', AsyncMock(return_value='tutorial'))
     saved = {
-        'live_mail.enable': enabled,
-        'live_documents.enable': enabled,
         'sandbox.enable': enabled,
         'onedrive.enable': True,
         'onedrive.enable_business': enabled,
@@ -93,9 +96,9 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
         }
     )
     result = await main.get_app_config(request)
+    assert result['features']['enable_live_mail'] is present
+    assert result['features']['enable_live_documents'] is present
     for flag in [
-        'enable_live_mail',
-        'enable_live_documents',
         'enable_sandbox',
         'feature_meetings',
         'enable_onedrive_business',
@@ -106,7 +109,33 @@ async def test_frontend_config_flags(monkeypatch, platform_capabilities, request
     assert result['features']['meeting_default_language'] == 'en'
     assert result['features']['meeting_max_minutes'] == 90
     assert result['default_models'] == 'tutorial'
-    assert saved['live_documents.enable'] is enabled
+
+
+@pytest.mark.asyncio
+async def test_the_file_picker_stays_while_the_chat_does_not_search_files(monkeypatch, platform_capabilities, request):
+    """A tenant whose agent may not search OneDrive by itself still picks files of its own."""
+    main = importlib.import_module('open_webui.main')
+    request.getfixturevalue('chat_http')
+    monkeypatch.setattr(config, 'SOEV_API_URL', 'https://soev.invalid')
+    monkeypatch.setattr(main, 'AGENT_API_ENABLED', True)
+    monkeypatch.setattr(main, 'decode_token', lambda token: {'id': 'alice'})
+    monkeypatch.setattr(main, 'is_valid_token', AsyncMock(return_value=True))
+    alice = SimpleNamespace(id='alice', role='user', person_id='platform:user:00000000-0000-4000-8000-0000000000a1')
+    monkeypatch.setattr(main.Users, 'get_user_by_id', AsyncMock(return_value=alice))
+    monkeypatch.setattr(main.model_catalog, 'default_models', AsyncMock(return_value='tutorial'))
+    saved = {'onedrive.enable': True, 'onedrive.enable_business': True}
+    monkeypatch.setattr(main.Config, 'get_many', AsyncMock(return_value=saved))
+    platform_capabilities.discard(capabilities.LIVE_DOCUMENTS_SEARCH)
+    scope = {
+        'type': 'http',
+        'path': '/api/config',
+        'headers': [(b'authorization', b'Bearer test')],
+        'app': SimpleNamespace(state=SimpleNamespace(redis=None)),
+    }
+    features = (await main.get_app_config(Request(scope)))['features']
+    assert features['enable_live_documents'] is False
+    assert features['enable_onedrive_integration'] is True
+    assert features['enable_onedrive_business'] is True
 
 
 @pytest.mark.asyncio
