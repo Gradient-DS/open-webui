@@ -536,10 +536,6 @@ soevApi:
   # No in-cluster service default; all backend platform traffic uses this host.
   url: ""
   servicePrincipal: ""
-liveDocuments:
-  enabled: null  # Application default false; explicit false is rendered too.
-liveMail:
-  enabled: null  # Application default false; explicit false is rendered too.
 webuiUrl: ""  # Public URL used for callbacks, e.g. https://client.soev.ai.
 
 # Only rendered when openWebui.config.vectorDb is pgvector. PGVECTOR_DB_URL

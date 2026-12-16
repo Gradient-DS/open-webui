@@ -5,10 +5,6 @@ tenant:
 soevApi:
   url: https://api.tenant.example.invalid
   servicePrincipal: open-webui
-liveDocuments:
-  enabled: true
-liveMail:
-  enabled: true
 webuiUrl: https://v2.soev.ai
 openWebui:
   replicaCount: 2
