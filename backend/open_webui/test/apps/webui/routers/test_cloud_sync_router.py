@@ -671,6 +671,21 @@ def test_policy_preserves_the_requesters_platform_login(api, monkeypatch) -> Non
     api.link.assert_not_awaited()
 
 
+@pytest.mark.parametrize(('off', 'offered'), [([], ['onedrive', 'confluence']), (['onedrive'], ['confluence'])])
+def test_nobody_syncs_from_a_service_that_is_off(api, off, offered) -> None:
+    """The provider stays in the platform's policy; the browser hears only of what people can use."""
+    policy = {
+        'providers_enabled': ['onedrive', 'confluence'],
+        'scope_shapes_allowed': {'onedrive': ['folder', 'file']},
+        'min_cadence_minutes': 15,
+        'default_cadence_minutes': 60,
+    }
+    api.responses.append(response({**policy, 'providers_off': off}))
+    result = api.browser.get('/api/v1/cloud-sync/policy')
+    assert result.status_code == 200
+    assert result.json() == {**policy, 'providers_enabled': offered}
+
+
 def test_policy_is_empty_without_soev_api(api, monkeypatch) -> None:
     monkeypatch.setattr('open_webui.config.SOEV_API_URL', '')
     result = api.browser.get('/api/v1/cloud-sync/policy')
