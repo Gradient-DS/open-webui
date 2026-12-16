@@ -183,13 +183,15 @@ features remain disabled. Changing the backend URL or API key resets the cache.
 
 | Feature name | Controls |
 | --- | --- |
-| `live_documents` | OneDrive live search and explicit picker attachments |
+| `live_documents` | Explicit OneDrive picker attachments and live access to OneDrive |
+| `live_documents_search` | OneDrive search by the agent in the chat |
 | `live_mail` | Outlook mail search and reads |
 | `cloud_sync` | Bulk sync policy, schedules, usage and sync actions |
 | `meetings` | Meeting routes, UI availability and meeting attachments |
 | `images` | Chat image upload and the catalog's UI vision availability |
 
-The existing deployment and user settings still apply. Capabilities narrow their
+One switch per external service, on the platform console's External services page, decides about files and mail;
+there is no setting for them here. Other deployment and user settings still apply. Capabilities narrow their
 availability without changing saved preferences. Connection and consent routes
 are shared by `cloud_sync`, `live_documents` and `live_mail`; any of these enables
 those routes, while each live family and bulk sync requires its own capability.
