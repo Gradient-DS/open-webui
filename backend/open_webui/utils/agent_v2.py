@@ -1058,22 +1058,14 @@ async def _live_mail_allowed() -> bool:
     from open_webui.env import AGENT_API_ENABLED
     from open_webui.soev import capabilities
 
-    return (
-        AGENT_API_ENABLED
-        and bool(await Config.get('live_mail.enable'))
-        and await capabilities.has(capabilities.LIVE_MAIL)
-    )
+    return AGENT_API_ENABLED and await capabilities.has(capabilities.LIVE_MAIL)
 
 
 async def _live_documents_allowed() -> bool:
     from open_webui.env import AGENT_API_ENABLED
     from open_webui.soev import capabilities
 
-    return (
-        AGENT_API_ENABLED
-        and bool(await Config.get('live_documents.enable'))
-        and await capabilities.has(capabilities.LIVE_DOCUMENTS)
-    )
+    return AGENT_API_ENABLED and await capabilities.has(capabilities.LIVE_DOCUMENTS_SEARCH)
 
 
 async def _web_search_allowed(user_id: str) -> bool:

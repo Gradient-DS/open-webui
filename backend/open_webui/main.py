@@ -2241,8 +2241,6 @@ async def get_app_config(request: Request):
         'users.enable_status',
         'google_drive.enable',
         'onedrive.enable',
-        'live_documents.enable',
-        'live_mail.enable',
         'sandbox.enable',
         'memories.enable',
         'ui.default_models',
@@ -2429,12 +2427,10 @@ async def get_app_config(request: Request):
                     ),
                     'enable_email_invites': config.get('email.enable_invites'),  # [Gradient]
                     'enable_v2_threads': soev_threads.enabled(),
-                    'enable_live_mail': AGENT_API_ENABLED
-                    and config.get('live_mail.enable')
-                    and await capabilities.has(capabilities.LIVE_MAIL),
+                    # [Gradient] The platform has the one switch per external service.
+                    'enable_live_mail': AGENT_API_ENABLED and await capabilities.has(capabilities.LIVE_MAIL),
                     'enable_live_documents': AGENT_API_ENABLED
-                    and config.get('live_documents.enable')
-                    and await capabilities.has(capabilities.LIVE_DOCUMENTS),
+                    and await capabilities.has(capabilities.LIVE_DOCUMENTS_SEARCH),
                     # [Gradient] The platform offers the agent's sandbox and the tenant switched it on; each
                     # person's use is decided per turn.
                     'enable_sandbox': AGENT_API_ENABLED

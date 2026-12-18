@@ -12,7 +12,10 @@ from open_webui.constants import ERROR_MESSAGES
 from open_webui.soev.availability import ensure_configured
 from open_webui.soev.client import SoevApiError
 
+# People pick a OneDrive file of their own.
 LIVE_DOCUMENTS = 'live_documents'
+# The agent searches and opens OneDrive files by itself.
+LIVE_DOCUMENTS_SEARCH = 'live_documents_search'
 LIVE_MAIL = 'live_mail'
 CLOUD_SYNC = 'cloud_sync'
 MEETINGS = 'meetings'

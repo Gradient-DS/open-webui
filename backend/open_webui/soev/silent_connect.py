@@ -36,6 +36,8 @@ PROVIDERS = frozenset({'onedrive', 'outlook_mail'})
 FAMILIES = {'onedrive': 'live_documents', 'outlook_mail': 'mail'}
 FAMILY_CAPABILITIES = {'onedrive': capabilities.LIVE_DOCUMENTS, 'outlook_mail': capabilities.LIVE_MAIL}
 NEEDS_CONSENT = frozenset({'pending', 'suspended:reauth'})
+# The constraint of soev-api's refusals while an administrator has the service turned off.
+SWITCHED_OFF = 'external_service:off'
 # A user settings key, merged at the top level like every other settings write.
 SETTINGS_KEY = 'soev_silent_connect'
 # soev-api's attempt lifetime: a chain that has not returned by then is over.
@@ -71,15 +73,23 @@ async def next_hop(user: UserModel) -> str | None:
     state = await _state(user.id)
     connections = await sync.connections()
     connections += await _open_missing(user, sync, connections, features, state['declined'])
-    candidate = next((row for row in _candidates(connections) if row['id'] not in state['tried']), None)
-    if candidate is None:
-        return None
-    # Marked before the attempt exists: whatever happens next, this connection is not tried again.
-    await _save(user.id, tried=[*state['tried'], candidate['id']], inflight=None)
-    authorization = await sync.authorize(candidate['id'], owner_email=user.email, silent=True)
-    await _save(user.id, inflight={'connection': candidate['id'], 'at': int(time.time())})
-    log.info('Silent reconnect started', extra={'user_id': user.id, 'connection_id': candidate['id']})
-    return authorization['authorize_url']
+    for candidate in _candidates(connections):
+        if candidate['id'] in state['tried']:
+            continue
+        # Marked before the attempt exists: whatever happens next, this connection is not tried again.
+        await _save(user.id, tried=[*state['tried'], candidate['id']], inflight=None)
+        try:
+            authorization = await sync.authorize(candidate['id'], owner_email=user.email, silent=True)
+        except SoevApiError as error:
+            if error.constraint != SWITCHED_OFF:
+                raise
+            # Nothing was attempted: the connection keeps its attempt for when its service is on again.
+            await _save(user.id, tried=state['tried'])
+            continue
+        await _save(user.id, inflight={'connection': candidate['id'], 'at': int(time.time())})
+        log.info('Silent reconnect started', extra={'user_id': user.id, 'connection_id': candidate['id']})
+        return authorization['authorize_url']
+    return None
 
 
 async def _open_missing(

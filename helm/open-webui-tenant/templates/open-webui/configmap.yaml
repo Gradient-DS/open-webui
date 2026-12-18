@@ -24,12 +24,6 @@ data:
   {{- with .Values.soevApi.servicePrincipal }}
   SOEV_API_SERVICE_PRINCIPAL: {{ . | quote }}
   {{- end }}
-  {{- if and (ne .Values.liveDocuments.enabled nil) (ne (toString .Values.liveDocuments.enabled) "") }}
-  ENABLE_LIVE_DOCUMENTS: {{ .Values.liveDocuments.enabled | quote }}
-  {{- end }}
-  {{- if and (ne .Values.liveMail.enabled nil) (ne (toString .Values.liveMail.enabled) "") }}
-  ENABLE_LIVE_MAIL: {{ .Values.liveMail.enabled | quote }}
-  {{- end }}
   {{- with .Values.webuiUrl }}
   WEBUI_URL: {{ . | quote }}
   {{- end }}
