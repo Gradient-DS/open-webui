@@ -186,8 +186,8 @@ exceptions:
       +server, +page.server, +layout.server or hooks.server file. Prerendering is
       off (the prerender export in +layout.js is commented out), so no page is
       prerendered and no response header is written into one.
-    approved_by: Lex Lubbers, 2026-11-16
-    recheck: 2026-12-16
+    approved_by: Lex Lubbers, 2026-12-19
+    recheck: 2027-01-16
 
   - id: GHSA-3r8g-jcqq-3p5j
     package: "@sveltejs/kit"
@@ -205,8 +205,8 @@ exceptions:
       +server, +page.server, +layout.server or hooks.server file. Remote functions
       need a SvelteKit server; the repository has no .remote file and does not
       enable them.
-    approved_by: Lex Lubbers, 2026-11-16
-    recheck: 2026-12-16
+    approved_by: Lex Lubbers, 2026-12-19
+    recheck: 2027-01-16
 
   - id: GHSA-6cf5-gc4q-fm3x
     package: "@sveltejs/kit"
@@ -224,8 +224,8 @@ exceptions:
       +server, +page.server, +layout.server or hooks.server file. query.batch
       belongs to remote functions, which are not enabled and have no server to run
       on here.
-    approved_by: Lex Lubbers, 2026-11-16
-    recheck: 2026-12-16
+    approved_by: Lex Lubbers, 2026-12-19
+    recheck: 2027-01-16
 
   - id: GHSA-pfhg-q3qv-9q6r
     package: "@sveltejs/kit"
@@ -244,5 +244,83 @@ exceptions:
       come from $app/forms (use:enhance) and submit to a form action on a
       SvelteKit server. Nothing under src imports $app/forms or uses use:enhance,
       and there is no form action to answer one.
-    approved_by: Lex Lubbers, 2026-11-16
-    recheck: 2026-12-16
+    approved_by: Lex Lubbers, 2026-12-19
+    recheck: 2027-01-16
+
+  # =========================================================================
+  # pip-audit — orjson
+  #
+  # Temporary, until 2026-12-28: orjson is removed or replaced before then
+  # (GRA-1020). Every release since 3.10.6 is affected and none is fixed.
+  # =========================================================================
+
+  - id: PYSEC-2026-4403
+    package: orjson
+    scanner: pip-audit
+    reason: >-
+      Not reachable in our use. orjson.loads() can return a cached key for a different key with the same
+      hash, so crafted JSON can change which field a value lands in.
+      No fixed release exists and the publisher of the research advises against
+      downgrading.
+    replacement_considered: >-
+      meteorjson, a patched fork by the researchers, is from 2026-12-09 and inside
+      the 14-day cooldown until 2026-12-23. Dropping our own pin does not remove
+      the package: langsmith, langgraph-sdk and pymilvus require it. Both are
+      picked up under GRA-1020.
+    usage_analysis: >-
+      Our own code imports orjson only with ENABLE_ORJSON on; it is off by
+      default and no tenant sets it, so request bodies and responses go through
+      the standard library. langsmith calls it when LangSmith tracing is on, which
+      no tenant configures. pymilvus is imported only when VECTOR_DB selects
+      Milvus; tenants run pgvector or Weaviate. langgraph-sdk is not imported by
+      our code. Read from the code and the deployment configuration, not tested on
+      a running pod. Do not turn on ENABLE_ORJSON or tracing while this stands.
+    approved_by: Lex Lubbers, 2026-12-14
+    recheck: 2026-12-28
+
+  - id: PYSEC-2026-4405
+    package: orjson
+    scanner: pip-audit
+    reason: >-
+      Not reachable in our use. orjson.loads() does not check whether a memoryview was released and can read
+      freed memory.
+      No fixed release exists and the publisher of the research advises against
+      downgrading.
+    replacement_considered: >-
+      meteorjson, a patched fork by the researchers, is from 2026-12-09 and inside
+      the 14-day cooldown until 2026-12-23. Dropping our own pin does not remove
+      the package: langsmith, langgraph-sdk and pymilvus require it. Both are
+      picked up under GRA-1020.
+    usage_analysis: >-
+      Our own code imports orjson only with ENABLE_ORJSON on; it is off by
+      default and no tenant sets it, so request bodies and responses go through
+      the standard library. langsmith calls it when LangSmith tracing is on, which
+      no tenant configures. pymilvus is imported only when VECTOR_DB selects
+      Milvus; tenants run pgvector or Weaviate. langgraph-sdk is not imported by
+      our code. Read from the code and the deployment configuration, not tested on
+      a running pod. Do not turn on ENABLE_ORJSON or tracing while this stands.
+    approved_by: Lex Lubbers, 2026-12-14
+    recheck: 2026-12-28
+
+  - id: PYSEC-2026-4406
+    package: orjson
+    scanner: pip-audit
+    reason: >-
+      Not reachable in our use. orjson.dumps() can write past its output buffer while closing nested arrays.
+      No fixed release exists and the publisher of the research advises against
+      downgrading.
+    replacement_considered: >-
+      meteorjson, a patched fork by the researchers, is from 2026-12-09 and inside
+      the 14-day cooldown until 2026-12-23. Dropping our own pin does not remove
+      the package: langsmith, langgraph-sdk and pymilvus require it. Both are
+      picked up under GRA-1020.
+    usage_analysis: >-
+      Our own code imports orjson only with ENABLE_ORJSON on; it is off by
+      default and no tenant sets it, so request bodies and responses go through
+      the standard library. langsmith calls it when LangSmith tracing is on, which
+      no tenant configures. pymilvus is imported only when VECTOR_DB selects
+      Milvus; tenants run pgvector or Weaviate. langgraph-sdk is not imported by
+      our code. Read from the code and the deployment configuration, not tested on
+      a running pod. Do not turn on ENABLE_ORJSON or tracing while this stands.
+    approved_by: Lex Lubbers, 2026-12-14
+    recheck: 2026-12-28
