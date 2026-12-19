@@ -60,6 +60,10 @@ is always false, whatever product configuration says, and the skill routes are n
 mounted. The platform retired `feature.skills`, `feature.skill_files` and
 `feature.simple_assistant_builder` too; they are pinned false under `disabled`. Previously issued scoped skill-file tokens are still refused as sessions.
 
+The platform retired `live_documents.enable` and `live_mail.enable` too. One switch per external service, on the
+console's External services page, decides for the chat and for syncing; `/v1/capabilities` (`live_documents`,
+`live_documents_search`, `live_mail`) and the sync policy's `providers_off` say what it decided.
+
 Dictation (`feature.voice` and `permissions.chat.stt`) and read-aloud
 (`feature.read_aloud` and `permissions.chat.tts`) are independent product features.
 Both the effective tenant flag and permission must allow the operation, including

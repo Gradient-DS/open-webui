@@ -45,6 +45,7 @@ def platform_capabilities(monkeypatch):
 
     enabled = {
         capabilities.LIVE_DOCUMENTS,
+        capabilities.LIVE_DOCUMENTS_SEARCH,
         capabilities.LIVE_MAIL,
         capabilities.CLOUD_SYNC,
         capabilities.MEETINGS,

@@ -12,15 +12,13 @@ v2 with this release; there is no runtime selector or v1 proxy.
 ## Platform settings
 
 These values are at the chart root. Unset values emit no environment variable;
-the application supplies its defaults. Explicit `false` for either live feature
-is rendered as `"false"`.
+the application supplies its defaults. Files and mail in the chat have no value here: the
+platform's console turns them on and off (Connections, External services).
 
 | Value | Environment variable | Default when unset |
 | --- | --- | --- |
 | `soevApi.url` | `SOEV_API_URL` (public tenant API host) | Empty; no in-cluster default |
 | `soevApi.servicePrincipal` | `SOEV_API_SERVICE_PRINCIPAL` | Empty |
-| `liveDocuments.enabled` | `ENABLE_LIVE_DOCUMENTS` | `false` |
-| `liveMail.enabled` | `ENABLE_LIVE_MAIL` | `false` |
 | `webuiUrl` | `WEBUI_URL` | Empty |
 
 With `externalSecrets.enabled: true` and a nonempty `soevApi.url`, the

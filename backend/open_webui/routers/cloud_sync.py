@@ -80,7 +80,10 @@ async def get_policy(user: object = Depends(get_verified_user)) -> SyncPolicy:
         if error.constraint is not None:
             detail['constraint'] = error.constraint
         raise HTTPException(status_code=error.status, detail=detail) from None
-    return SyncPolicy.model_validate(policy)
+    # [Gradient] A provider stays in the policy while its service is off: nobody can sync from it then.
+    off = policy.get('providers_off', [])
+    enabled = [provider for provider in policy['providers_enabled'] if provider not in off]
+    return SyncPolicy.model_validate({**policy, 'providers_enabled': enabled})
 
 
 class ConnectionForm(BaseModel):

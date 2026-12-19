@@ -197,7 +197,9 @@ The OneDrive search toggle enables `search_live_documents`, `list_live_folder` a
 with `auto` state. `/cloud-sync/connections/{id}/live-documents`
 lists or enables owned OneDrive live grants. The toggle and Connect OneDrive card share the
 existing cloud consent popup and verify its origin, opener and connection before polling.
-Both the OWUI and platform live-document settings must be enabled.
+OWUI has no setting of its own for files or mail: the platform's one switch per external service decides
+(console, External services), and OWUI follows `/v1/capabilities` within a minute. `live_documents` covers the
+picker and live access, `live_documents_search` the agent's own search.
 
 The chat OneDrive picker returns `DocumentReference` metadata (with optional eTag), then
 `POST /files/onedrive/attach` calls platform `/v1/attach` with the acting user. Its strict
@@ -211,9 +213,8 @@ picker attach and inspect per subject and UTC minute (default 10), independently
 idempotency keys. Picker refusals preserve provider and Retry-After, including
 connection_required (409), not_readable (422), and provider_throttled (503).
 OneDrive search can be pinned to the composer; both controls share the same consent flow.
-Set ENABLE_LIVE_DOCUMENTS=true (config key live_documents.enable, default false) alongside
-AGENT_API_ENABLED to offer the control. The server gates every requested document tool state
-with that setting; enable the matching platform live_documents setting as well.
+The control needs AGENT_API_ENABLED and the platform's `live_documents_search` capability. The server
+gates every requested document tool state with them.
 
 Reference attachments that are failed or gone are skipped on later turns; processing
 ones add a short status note. The composer holds a message (queues it) while any of its
@@ -268,14 +269,13 @@ After an Entra login, `soev/silent_connect.py` (one hook in `utils/oauth.py`) re
 through a silent soev-api attempt (`silent: true`, `prompt=none`) for the first OneDrive/Outlook
 connection that is `pending` or `suspended:reauth`. soev-api returns to `/cloud-sync/connect/done`,
 which continues with the next connection or lands on `/auth`. User settings key `soev_silent_connect`
-records every tried connection (never tried again) and the one in flight (consumed on return, 300 s), so
+records every tried connection (never tried again, unless its service was turned off) and the one in flight (consumed on return, 300 s), so
 popups keep their postMessage page. A failure leaves the manual reconnect; the login never fails on it.
 
 ### Live mail
 
-`ENABLE_LIVE_MAIL=true` enables the server gate (`live_mail.enable`, default false),
-exposed as `features.enable_live_mail` only with `AGENT_API_ENABLED`. The `/api/config`
-config read includes the key. `features.live_mail` maps to `search_mail` and `read_mail`;
+The platform's `live_mail` capability is the server gate, exposed as `features.enable_live_mail` only
+with `AGENT_API_ENABLED`. `features.live_mail` maps to `search_mail` and `read_mail`;
 both stay off unless the gate allows them. The Mail search menu/pin has independent
 saved composer state and consents to `outlook_mail` when switched on.
 
