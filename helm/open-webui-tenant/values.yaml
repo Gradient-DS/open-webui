@@ -314,10 +314,6 @@ openWebui:
     # from /utils/chat/docx and /utils/document/docx.
     enableDocxExport: "true"
 
-    # Admins' "Agent trace (.json)" download on agent answers. A trace holds the
-    # assistant's instructions; "false" hides the item and 404s the route.
-    enableAgentTraceDownload: "false"
-
     # Legacy permission metadata
     userPermissionsFeaturesDirectToolServers: "false"
 

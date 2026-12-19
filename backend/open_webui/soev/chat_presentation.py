@@ -5,6 +5,11 @@ from open_webui.soev.threads import ProjectionPage
 from open_webui.utils.agent_v2 import AgentTurn
 
 
+# [Claude] The events that answer a tool call: its output, or a `found` that answers a tool search or a refused call to
+# a hidden tool (GRA-1006).
+_ANSWERS = frozenset({'tool_output', 'found'})
+
+
 def _objects(value) -> list[dict]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
@@ -54,7 +59,7 @@ def unanswered(events: list[dict]) -> bool:
     answered = {
         event['payload'].get('call_id')
         for event in events
-        if event.get('type') == 'tool_output' and isinstance(event.get('payload'), dict)
+        if event.get('type') in _ANSWERS and isinstance(event.get('payload'), dict)
     }
     return any(
         isinstance(call.get('id'), str) and call['id'] not in answered
@@ -87,6 +92,11 @@ async def present_projection(page: ProjectionPage, events: list[dict], thread: d
         event['payload']['call_id']: event['payload']
         for event in events
         if event['type'] == 'tool_output' and event['payload'].get('call_id')
+    }
+    found = {
+        event['payload']['call_id']: event['payload']
+        for event in events
+        if event['type'] == 'found' and event['payload'].get('call_id')
     }
     calls = {
         call['id']: call
@@ -122,7 +132,7 @@ async def present_projection(page: ProjectionPage, events: list[dict], thread: d
             content['model'] = models.get(message.position) or model_catalog.catalog_id(content['model'])
         if sources := _sources(content, turn):
             content['sources'] = sources
-        if statuses := _statuses(content, turn, calls, outputs, message.finished, asked):
+        if statuses := _statuses(content, turn, calls, outputs, message.finished, asked, found):
             content['statusHistory'] = statuses
         if files := _delivered(content, outputs, page.thread_id):
             content['files'] = [*_objects(content.get('files')), *files]
@@ -164,7 +174,13 @@ def _asked(thread: dict | None) -> tuple[dict, dict | None]:
 
 
 def _statuses(
-    content: dict, turn: AgentTurn, calls: dict, outputs: dict, finished: bool, asked: dict | None = None
+    content: dict,
+    turn: AgentTurn,
+    calls: dict,
+    outputs: dict,
+    finished: bool,
+    asked: dict | None = None,
+    found: dict | None = None,
 ) -> list[dict]:
     statuses = _objects(content.get('statusHistory'))
     for call in _objects(content.get('tool_calls')):
@@ -181,10 +197,14 @@ def _statuses(
             else:
                 statuses[shown] = line
             continue
-        output = outputs.get(call['id'], {} if call['id'] not in calls and finished else None)
-        status = turn.tool_status(call['name'], call.get('arguments') or {}, output)
+        if (loaded := (found or {}).get(call['id'])) is not None:
+            # [Claude] A tool search, or a refused call to a hidden tool, is answered by a `found` (GRA-1006).
+            status, done = turn.found_status(call['name'], call.get('arguments') or {}, loaded), True
+        else:
+            output = outputs.get(call['id'], {} if call['id'] not in calls and finished else None)
+            status, done = turn.tool_status(call['name'], call.get('arguments') or {}, output), output is not None
         if shown is None:
-            statuses.append({**status, 'call_id': call['id'], 'done': output is not None})
+            statuses.append({**status, 'call_id': call['id'], 'done': done})
     return statuses
 
 

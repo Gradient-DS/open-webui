@@ -258,6 +258,10 @@ Where no declared status can be filled, `agent_v2._GENERIC` gives each known too
 (open_document names its document: "Opening document: {{title}}"); only an unknown tool shows its name
 ("Running {{tool}}…", "Ran {{tool}}", "Could not run {{tool}}"). A document without a title goes by its filename,
 and the documents of attached files are known by the id the agent gives them (`<collection_key>/<file_id>`).
+A `found` frame (the agents' answer to `tool_search`, and to a refused call to a hidden tool not loaded yet) ends its
+call's status as a `tool_output` does, live, in a subagent and on reload (`chat_presentation`): `tool_search` shows its
+own done line whatever it found, any other call the `found` entry's ("Loaded the tool"), failed when it loaded no tool.
+A search that could not run arrives as a `tool_output` with an error, as any call does.
 
 OneDrive search uses the cloud-and-magnifier icon in its menu row, pinned button
 and tooltip. The picker retains the plain cloud; pinned tooltip labels are

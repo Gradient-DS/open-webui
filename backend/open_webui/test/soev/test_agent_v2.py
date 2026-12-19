@@ -2325,6 +2325,26 @@ async def test_a_turn_failing_mid_stream_shows_the_error_and_logs_the_thread(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('language', ['en-US', 'nl-NL'])
+async def test_a_turn_whose_model_call_got_no_answer_asks_the_user_to_try_again(chat: Chat, language: str) -> None:
+    """GRA-1011: a model call that never started answering ends the turn as a transient failure, after its retry."""
+    failure = {'origin': 'llm', 'error': "TransientError: endpoint 'x' sent nothing within 60 s", 'transient': True}
+    chat.api.chat.turns = [[('failure', failure), ('state', {'state': 'failed'})]]
+    chunks = await chat.turn('question', 'a1', user_language=language)
+    assert chunks[-1] == agent_v2._error('unanswered', language=language, diagnostics={'status': 503})
+    assert ('opnieuw' if language == 'nl-NL' else 'try again') in chunks[-1]['error']['message']
+    assert 'sent nothing' not in json.dumps(chunks)
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_failed_for_good_keeps_the_failed_message(chat: Chat) -> None:
+    failure = {'origin': 'tools', 'error': 'ValueError: bad element', 'transient': False}
+    chat.api.chat.turns = [[('failure', failure), ('state', {'state': 'failed'})]]
+    chunks = await chat.turn('question', 'a1')
+    assert chunks[-1] == agent_v2._error('failed', diagnostics={'status': 502})
+
+
+@pytest.mark.asyncio
 async def test_a_turn_failing_mid_stream_without_a_stream_is_an_http_error(chat: Chat) -> None:
     chat.api.chat.turns = [[('error', {'code': 'service_unavailable', 'detail': 'private'})]]
     response = await chat.response('question', 'a1', stream=False)
@@ -3353,6 +3373,185 @@ async def test_a_tool_without_a_declared_status_shows_its_label_and_reads_finish
 
     shown = {'action': name, 'call_id': 'c1', **running, 'done': False}
     assert statuses(declared) == [shown, {**shown, **done, 'done': True}]
+
+
+# [Claude] GRA-1006: how soev-api declares the tool search and a refused call's answer (soev-saas `AGENT_STATUS`).
+TOOL_SEARCH_STATUSES = {
+    'tool_search': {
+        'failed': {'template': 'Could not search for tools', 'params': {}},
+        'running': {'template': 'Searching for tools...', 'params': {}},
+        'done': {'template': 'Searched for tools', 'params': {}},
+    },
+    'found': {
+        'failed': {'template': 'Could not load the tool', 'params': {}},
+        'running': {'template': 'Loading the tool...', 'params': {}},
+        'done': {'template': 'Loaded the tool', 'params': {}},
+    },
+}
+NOT_LOADED = 'zoning_rules was not loaded, so this call was not made. It is loaded now; call it again.'
+
+
+def loaded(call_id: str, *tools: str, text: str = '') -> tuple[str, dict]:
+    """[Claude] The agents' `found` answer to a call, soev's `FoundPayload`: the hidden tools it loaded."""
+    return ('found', {'call_id': call_id, 'tools': list(tools), 'text': text})
+
+
+def tool_search_statuses(monkeypatch: pytest.MonkeyPatch, declares: bool) -> None:
+    """[Claude] soev-api declares the search's and `found`'s lines, or OWUI falls back on its own labels."""
+    declared = {**STATUSES, **TOOL_SEARCH_STATUSES} if declares else {}
+    monkeypatch.setattr(agent_v2, 'TOOL_STATUS_CACHE', {'expires_at': float('inf'), 'statuses': declared})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('declares', [True, False])
+@pytest.mark.parametrize('tools', [['zoning_rules'], []])
+async def test_a_tool_search_ends_on_its_found_with_its_own_done_line(
+    declared: Chat, monkeypatch: pytest.MonkeyPatch, declares: bool, tools: list[str]
+) -> None:
+    """A search answers with a `found`, never a `tool_output`; one that matched nothing still searched."""
+    tool_search_statuses(monkeypatch, declares)
+    declared.api.chat.turns = [
+        [
+            call('tool_search', query='zoning'),
+            loaded('c1', *tools, text='Loaded: zoning_rules.' if tools else 'No tool matched. Sources: zoning.'),
+            ('model_output', {'content': 'done'}),
+        ]
+    ]
+    await declared.turn('q', 'a1')
+
+    shown = {'action': 'tool_search', 'call_id': 'c1'}
+    assert statuses(declared) == [
+        {**shown, 'description': 'Searching for tools...', 'done': False},
+        {**shown, 'description': 'Searched for tools', 'done': True},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('declares', [True, False])
+async def test_a_failed_tool_search_shows_its_failed_line(
+    declared: Chat, monkeypatch: pytest.MonkeyPatch, declares: bool
+) -> None:
+    """A search that could not run is answered by a `tool_output` with an error, as any failed call is."""
+    tool_search_statuses(monkeypatch, declares)
+    declared.api.chat.turns = [
+        [
+            call('tool_search', query=''),
+            ('tool_output', {'call_id': 'c1', 'error': 'Invalid arguments.'}),
+            ('model_output', {'content': 'done'}),
+        ]
+    ]
+    await declared.turn('q', 'a1')
+
+    shown = {'action': 'tool_search', 'call_id': 'c1'}
+    assert statuses(declared) == [
+        {**shown, 'description': 'Searching for tools...', 'done': False},
+        {**shown, 'description': 'Could not search for tools', 'done': True},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('declares', [True, False])
+async def test_a_refused_call_ends_on_the_found_that_loaded_its_tool(
+    declared: Chat, monkeypatch: pytest.MonkeyPatch, declares: bool
+) -> None:
+    """A call to a hidden tool not loaded yet does not run: its answer, a `found`, loads the tool, and the model
+    calls it again."""
+    tool_search_statuses(monkeypatch, declares)
+    declared.api.chat.turns = [
+        [
+            call('zoning_rules', 'c1', parcel='12'),
+            loaded('c1', 'zoning_rules', text=NOT_LOADED),
+            call('zoning_rules', 'c2', parcel='12'),
+            ('tool_output', {'call_id': 'c2', 'text': 'Residential.'}),
+            ('model_output', {'content': 'Wonen.'}),
+        ]
+    ]
+    await declared.turn('q', 'a1')
+
+    running = {'action': 'zoning_rules', 'description': 'Running {{tool}}…', 'tool': 'zoning_rules', 'done': False}
+    assert statuses(declared) == [
+        {**running, 'call_id': 'c1'},
+        {'action': 'zoning_rules', 'description': 'Loaded the tool', 'call_id': 'c1', 'done': True},
+        {**running, 'call_id': 'c2'},
+        {**running, 'description': 'Ran {{tool}}', 'call_id': 'c2', 'done': True},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_call_whose_found_loads_nothing_shows_the_failed_line() -> None:
+    turn = agent_v2.AgentTurn(AsyncMock(), {}, 'owui:user:alice')
+    turn.emitter = AsyncMock()
+    turn.tool_statuses = TOOL_SEARCH_STATUSES
+    calls = [{'id': 'c1', 'name': 'zoning_rules', 'arguments': {}}]
+    async with asyncio.timeout(2):
+        await render(
+            turn, ChatEvent('model_output', {'stream': 'root', 'payload': {'content': '', 'tool_calls': calls}})
+        )
+        await render(turn, ChatEvent('found', {'stream': 'root', 'payload': {'call_id': 'c1', 'tools': []}}))
+        await render(turn, ChatEvent('model_output', {'stream': 'root', 'payload': {'content': 'done'}}))
+    shown = [call.args[0]['data'] for call in turn.emitter.call_args_list if call.args[0]['type'] == 'status']
+    assert [(status['call_id'], status['description'], status['done']) for status in shown] == [
+        ('c1', 'Running {{tool}}…', False),
+        ('c1', 'Could not load the tool', True),
+    ]
+    assert not turn.running
+
+
+@pytest.mark.asyncio
+async def test_a_found_for_no_running_call_shows_nothing() -> None:
+    turn = agent_v2.AgentTurn(AsyncMock(), {}, 'owui:user:alice')
+    turn.emitter = AsyncMock()
+    async with asyncio.timeout(2):
+        shown = await render(turn, ChatEvent('found', {'stream': 'root', 'payload': {'tools': ['zoning_rules']}}))
+        await render(turn, ChatEvent('model_output', {'stream': 'root', 'payload': {'content': 'done'}}))
+    assert shown == []
+    turn.emitter.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_subagents_found_ends_its_call(declared: Chat, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool_search_statuses(monkeypatch, True)
+    child = 'root/delegate_task#0@2'
+    _, searching = call('tool_search', query='zoning')
+    declared.api.chat.turns = [
+        [
+            call('delegate_task', brief='b', language='nl'),
+            (f'model_output@{child}', searching),
+            (f'found@{child}', {'call_id': 'c1', 'tools': ['zoning_rules'], 'text': 'Loaded: zoning_rules.'}),
+            ('tool_output', {'call_id': 'c1', 'text': 'ok'}),
+            ('model_output', {'content': 'Klaar.'}),
+        ]
+    ]
+    await declared.turn('q', 'a1')
+
+    shown = [(status['call_id'], status['description'], status['done']) for status in statuses(declared)]
+    assert (f'{child}:c1', 'Searching for tools...', False) in shown
+    assert (f'{child}:c1', 'Searched for tools', True) in shown
+
+
+@pytest.mark.parametrize(
+    'english,dutch',
+    [
+        ('Searching for tools...', 'Tools zoeken...'),
+        ('Searched for tools', 'Naar tools gezocht'),
+        ('Could not search for tools', 'Kon niet naar tools zoeken'),
+        ('Loading the tool...', 'Tool laden...'),
+        ('Loaded the tool', 'Tool geladen'),
+        ('Could not load the tool', 'Kon de tool niet laden'),
+        ('Reading the tool source...', 'Externe koppeling raadplegen...'),
+        ('Read the tool source', 'Externe koppeling geraadpleegd'),
+        ('Could not read the tool source', 'Kon de externe koppeling niet raadplegen'),
+    ],
+)
+def test_the_tool_search_lines_read_in_english_and_dutch(english: str, dutch: str) -> None:
+    """The frontend translates a status line by its template; soev-api declares these, and OWUI's own labels for
+    the search and `found` are the same texts."""
+    root = Path(__file__).resolve().parents[4]
+    for language, expected in [('en-US', english), ('nl-NL', dutch)]:
+        catalog = json.loads((root / f'src/lib/i18n/locales/{language}/translation.json').read_text(encoding='utf-8'))
+        assert (catalog[english] or english) == expected
+    svelte = root / 'src/lib/components/chat/Messages/ResponseMessage/StatusHistory/StatusItem.svelte'
+    assert f'$i18n.t("{english}")' in svelte.read_text(encoding='utf-8')
 
 
 @pytest.mark.asyncio

@@ -175,9 +175,6 @@ data:
   # DOCX export
   ENABLE_DOCX_EXPORT: {{ .Values.openWebui.config.enableDocxExport | default "true" | quote }}
 
-  # Agent trace download (admins)
-  ENABLE_AGENT_TRACE_DOWNLOAD: {{ .Values.openWebui.config.enableAgentTraceDownload | default "false" | quote }}
-
   # Legacy permission metadata
   USER_PERMISSIONS_FEATURES_DIRECT_TOOL_SERVERS: {{ .Values.openWebui.config.userPermissionsFeaturesDirectToolServers | quote }}
 

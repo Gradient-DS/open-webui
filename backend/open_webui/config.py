@@ -2419,9 +2419,6 @@ USE_STYLIZED_PDF_EXPORT = os.environ.get('USE_STYLIZED_PDF_EXPORT', 'False').low
 
 ENABLE_DOCX_EXPORT = os.environ.get('ENABLE_DOCX_EXPORT', 'True').lower() == 'true'
 
-# [Gradient] Admins' "Agent trace (.json)" download; off unless a tenant turns it on.
-ENABLE_AGENT_TRACE_DOWNLOAD = os.environ.get('ENABLE_AGENT_TRACE_DOWNLOAD', 'False').lower() == 'true'
-
 
 FEATURE_CHAT_CONTROLS_SECTIONS = [
     section.strip() for section in os.environ.get('FEATURE_CHAT_CONTROLS_SECTIONS', '').split(',') if section.strip()
