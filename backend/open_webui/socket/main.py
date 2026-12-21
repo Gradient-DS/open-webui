@@ -506,6 +506,13 @@ async def user_join(sid, data):
         'last_seen_at': int(time.time()),
     }
 
+    # A connection that signs in as someone else keeps nothing of the previous user's rooms.
+    previous = await get_socket_session_user(sid)
+    if previous and previous.get('id') != user.id:
+        for room in sio.rooms(sid):
+            if room != sid:
+                await sio.leave_room(sid, room)
+
     SESSION_POOL[sid] = socket_user
     await sio.save_session(sid, {'user': socket_user})
     await sio.enter_room(sid, f'user:{user.id}')
@@ -545,6 +552,11 @@ async def join_channel(sid, data):
     redis = getattr(getattr(fastapi_app, 'state', None), 'redis', None) or REDIS
     user = await get_verified_user_by_token(auth['token'], redis)
     if not user:
+        return
+
+    # Only sessions in the session pool can be found again when access is revoked.
+    session_user = await get_socket_session_user(sid)
+    if not session_user or session_user.get('id') != user.id:
         return
 
     await join_user_channels(sid, user)

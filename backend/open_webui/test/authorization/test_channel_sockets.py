@@ -49,3 +49,18 @@ def test_no_connection_joins_channels_while_channels_is_off(seeded, channel):
     sid = channel.sign_in('reader')
     seeded.run(socket_main.join_channel, sid, {'auth': {'token': channel.token('reader')}})
     assert channel.members(ROOM) == set()
+
+
+def test_join_channels_needs_the_sockets_own_session(seeded, channel):
+    unsigned = channel.connect('reader', pooled=False)
+    seeded.run(socket_main.join_channel, unsigned, {'auth': {'token': channel.token('reader')}})
+    other_account = channel.sign_in('outsider')
+    seeded.run(socket_main.join_channel, other_account, {'auth': {'token': channel.token('reader')}})
+    assert channel.members(ROOM) == set()
+
+
+def test_signing_in_as_someone_else_leaves_the_previous_users_rooms(seeded, channel):
+    sid = channel.sign_in('reader')
+    assert ROOM in socket_main.sio.rooms(sid)
+    seeded.run(socket_main.user_join, sid, {'auth': {'token': channel.token('outsider')}})
+    assert set(socket_main.sio.rooms(sid)) == {sid, 'user:outsider'}
