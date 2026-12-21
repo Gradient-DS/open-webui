@@ -170,7 +170,7 @@ def test_live_editing_needs_the_notes_permission(seeded, sockets):
     assert seeded.run(socket_main.Notes.get_note_by_id, 'target').data == {'content': {'md': 'original'}}
 
 
-def test_notes_turned_off_closes_live_editing(seeded, sockets):
+def test_notes_turned_off_closes_live_editing_and_the_note_routes(seeded, sockets):
     owner = sockets.open_note('owner')
     set_config(seeded, 'notes.enable', False)
     assert all(refused_live(seeded, sockets, principal) for principal in ('reader', 'writer'))
@@ -180,3 +180,7 @@ def test_notes_turned_off_closes_live_editing(seeded, sockets):
     seeded.run(socket_main.yjs_document_update, owner, update)
     assert sockets.sent == []
     socket_main.create_task.assert_not_awaited()
+
+    assert seeded.client.get('/api/v1/notes/target', headers=seeded.headers('owner')).status_code == 403
+    for principal in ('owner', 'admin'):
+        assert seeded.client.get('/api/v1/notes/', headers=seeded.headers(principal)).status_code == 403
