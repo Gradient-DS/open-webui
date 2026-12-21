@@ -12,11 +12,12 @@ import socketio
 from fastapi import HTTPException
 
 from open_webui.models.access_grants import AccessGrants
-from open_webui.models.channels import Channel
+from open_webui.models.channels import Channel, ChannelForm, ChannelMember
 from open_webui.models.config import Config
-from open_webui.models.groups import Group, GroupMember
+from open_webui.models.groups import Group, GroupMember, Groups
 from open_webui.models.notes import Note, Notes
 from open_webui.models.users import User
+from open_webui.routers import channels as channels_router
 from open_webui.routers import notes as notes_router
 from open_webui.socket import main as socket_main
 from open_webui.socket.utils import YdocManager
@@ -30,6 +31,7 @@ NOTE_GRANTS = [
     {'principal_type': 'user', 'principal_id': 'writer', 'permission': 'write'},
 ]
 CHANNEL_ROOM = 'channel:target'
+WRITER_ONLY = [grant for grant in NOTE_GRANTS if grant['principal_id'] == 'writer']
 
 
 @pytest_asyncio.fixture
@@ -64,6 +66,8 @@ async def sockets(memory_db, monkeypatch):
         return settings.get(key, default)
 
     monkeypatch.setattr(Config, 'get', setting)
+    for router in (channels_router, notes_router):
+        monkeypatch.setattr(router, 'publish_event', AsyncMock())
 
     for person in PEOPLE:
         memory_db.add(
@@ -124,7 +128,11 @@ async def sockets(memory_db, monkeypatch):
     def members(room):
         return set(socket_main.get_session_ids_from_room(room))
 
+    async def person(name):
+        return await socket_main.Users.get_user_by_id(name)
+
     return SimpleNamespace(
+        person=person,
         connect=connect,
         sign_in=sign_in,
         token=token,
@@ -261,3 +269,114 @@ async def test_signing_in_as_someone_else_leaves_the_previous_users_rooms(socket
     assert CHANNEL_ROOM in sockets.rooms(sid)
     await socket_main.user_join(sid, {'auth': {'token': sockets.token('outsider')}})
     assert sockets.rooms(sid) == {sid, 'user:outsider'}
+
+
+# GHSA-qvx5-rxp3-x99v: a connection that is already open loses a room when its user loses the access.
+
+
+@pytest.mark.asyncio
+async def test_unsharing_a_note_takes_readers_who_lost_access_out_of_its_rooms(sockets):
+    owner, reader, writer = [await sockets.open_note(name) for name in ('owner', 'reader', 'writer')]
+    await notes_router.update_note_access_by_id(
+        None,
+        'target',
+        notes_router.NoteAccessGrantsForm(access_grants=WRITER_ONLY),
+        user=await sockets.person('owner'),
+        db=sockets.db,
+    )
+    for room in NOTE_ROOMS:
+        assert sockets.members(room) == {owner, writer}
+    assert reader not in await socket_main.YDOC_MANAGER.get_users('note:target')
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_note_empties_its_rooms(sockets):
+    for name in ('owner', 'reader'):
+        await sockets.open_note(name)
+    assert await notes_router.delete_note_by_id(None, 'target', user=await sockets.person('owner'), db=sockets.db)
+    for room in NOTE_ROOMS:
+        assert sockets.members(room) == set()
+
+
+@pytest.mark.asyncio
+async def test_state_and_awareness_recheck_access_removed_outside_the_note(sockets):
+    reader = await sockets.open_note('reader')
+    await sockets.db.execute(GroupMember.__table__.delete().where(GroupMember.user_id == 'reader'))
+    await sockets.db.commit()
+    sockets.sent.clear()
+    await socket_main.yjs_awareness_update(reader, {'document_id': 'note:target', 'update': [1]})
+    await socket_main.yjs_document_state(reader, {'document_id': 'note:target'})
+    assert sockets.sent == []
+    assert not any(room in sockets.rooms(reader) for room in NOTE_ROOMS)
+
+
+@pytest.mark.asyncio
+async def test_narrowing_a_channels_grants_takes_readers_who_lost_access_out_of_its_room(sockets):
+    owner, reader, writer = [await sockets.sign_in(name) for name in ('owner', 'reader', 'writer')]
+    assert sockets.members(CHANNEL_ROOM) == {owner, reader, writer}
+    await channels_router.update_channel_by_id(
+        None,
+        'target',
+        ChannelForm(name='original', access_grants=WRITER_ONLY),
+        user=await sockets.person('owner'),
+        db=sockets.db,
+    )
+    assert sockets.members(CHANNEL_ROOM) == {owner, writer}
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_channel_empties_its_room(sockets):
+    await sockets.sign_in('reader')
+    assert await channels_router.delete_channel_by_id(None, 'target', user=await sockets.person('owner'), db=sockets.db)
+    assert sockets.members(CHANNEL_ROOM) == set()
+
+
+@pytest.mark.asyncio
+async def test_removing_a_member_from_a_group_channel_takes_their_connections_out(sockets):
+    sockets.db.add(Channel(id='team', user_id='owner', name='team', type='group', created_at=1, updated_at=1))
+    for member in ('owner', 'reader'):
+        sockets.db.add(
+            ChannelMember(
+                id=f'team-{member}',
+                channel_id='team',
+                user_id=member,
+                is_active=True,
+                is_channel_muted=False,
+                is_channel_pinned=False,
+                joined_at=1,
+                created_at=1,
+                updated_at=1,
+            )
+        )
+    await sockets.db.commit()
+    owner, reader = await sockets.sign_in('owner'), await sockets.sign_in('reader')
+    assert sockets.members('channel:team') == {owner, reader}
+    await channels_router.remove_members_by_id(
+        None,
+        'team',
+        channels_router.RemoveMembersForm(user_ids=['reader']),
+        user=await sockets.person('owner'),
+        db=sockets.db,
+    )
+    assert sockets.members('channel:team') == {owner}
+
+
+@pytest.mark.asyncio
+async def test_leaving_a_group_reconnects_the_users_live_connections(sockets, monkeypatch):
+    closed = []
+
+    async def disconnect(sid):
+        closed.append(sid)
+
+    monkeypatch.setattr(socket_main.sio, 'disconnect', disconnect)
+    reader, _ = await sockets.sign_in('reader'), await sockets.sign_in('writer')
+
+    await Groups.remove_users_from_group('readers', ['writer'])
+    assert closed == []
+    await Groups.remove_users_from_group('readers', ['reader'])
+    assert closed == [reader]
+
+    await Groups.add_users_to_group('readers', ['reader'])
+    closed.clear()
+    assert await Groups.delete_group_by_id('readers')
+    assert closed == [reader]

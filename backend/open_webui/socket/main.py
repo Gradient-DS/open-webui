@@ -5,6 +5,7 @@ import socketio
 import logging
 import sys
 import time
+from contextlib import asynccontextmanager
 from typing import Dict, Set
 from redis import asyncio as aioredis
 import pycrdt as Y
@@ -13,6 +14,7 @@ from open_webui.models.users import Users, UserNameResponse
 from open_webui.models.channels import Channels
 from open_webui.models.chats import Chats
 from open_webui.models.config import Config
+from open_webui.models.groups import Groups
 from open_webui.models.notes import Notes, NoteUpdateForm
 from open_webui.utils.redis import (
     get_sentinels_from_env,
@@ -353,6 +355,37 @@ async def enter_room_for_users(room: str, user_ids: list[str]):
         log.debug(f'Failed to make users {user_ids} join room {room}: {e}')
 
 
+def get_session_ids_by_user_ids(user_ids) -> list[str]:
+    """Known session IDs of several users, including sessions held by other workers."""
+    user_ids = set(user_ids)
+    if not user_ids:
+        return []
+    session_ids = {sid for user_id in user_ids for sid in get_session_ids_from_room(f'user:{user_id}')}
+    session_ids.update(sid for sid, entry in SESSION_POOL.items() if entry and entry.get('id') in user_ids)
+    return list(session_ids)
+
+
+async def leave_room_for_users(room: str, user_ids) -> None:
+    """Take every session of these users out of a room, on whichever worker holds it."""
+    for sid in get_session_ids_by_user_ids(user_ids):
+        try:
+            await sio.leave_room(sid, room)
+        except Exception:
+            log.exception(f'Failed to make session {sid} leave room {room}')
+
+
+async def reconnect_user_sessions(user_ids) -> None:
+    """Close the sessions of users whose access changed; the client reconnects and joins only what it may still read.
+
+    A change that is already committed must not fail because a socket could not be closed.
+    """
+    for sid in get_session_ids_by_user_ids(user_ids):
+        try:
+            await sio.disconnect(sid)
+        except Exception:
+            log.exception(f'Failed to disconnect session {sid}')
+
+
 async def disconnect_user_sessions(user_id: str):
     """Disconnect all Socket.IO sessions belonging to a user.
 
@@ -624,6 +657,85 @@ async def has_note_access(user, note, permission: str) -> bool:
             permission=permission,
         )
     )
+
+
+def _read_principals(grants) -> set[tuple[str, str]]:
+    return {(grant.principal_type, grant.principal_id) for grant in grants if grant.permission == 'read'}
+
+
+async def _principal_user_ids(principals: set[tuple[str, str]]) -> set[str] | None:
+    """The user ids `principals` cover; None when they include every user."""
+    if ('user', '*') in principals:
+        return None
+    user_ids = set()
+    for principal_type, principal_id in principals:
+        if principal_type == 'user':
+            user_ids.add(principal_id)
+        elif principal_type == 'group':
+            user_ids.update(await Groups.get_group_user_ids_by_id(principal_id))
+    return user_ids
+
+
+async def _sessions_that_lost_read(removed: set, kept: set, owner_id: str | None) -> list[str]:
+    """Sessions of users the `removed` read principals covered and the `kept` ones no longer do."""
+    lost = await _principal_user_ids(removed)
+    readers = await _principal_user_ids(kept)
+    if readers is None:
+        return []
+    return [
+        sid
+        for sid, entry in SESSION_POOL.items()
+        if entry
+        and entry.get('id') != owner_id
+        and entry.get('id') not in readers
+        and (lost is None or entry.get('id') in lost)
+        and entry.get('role') != 'admin'
+    ]
+
+
+@asynccontextmanager
+async def channel_access_change(channel, db=None):
+    """Around a change to a channel's grants: afterwards the sessions of users who lost read access leave its room.
+
+    Group and direct-message channels go by membership, not grants; see `leave_room_for_users`.
+    """
+    if channel.type in ('group', 'dm'):
+        yield
+        return
+    before = _read_principals(await AccessGrants.get_grants_by_resource('channel', channel.id, db=db))
+    try:
+        yield
+    finally:
+        after = _read_principals(await AccessGrants.get_grants_by_resource('channel', channel.id, db=db))
+        if before - after:
+            session_ids = await _sessions_that_lost_read(before - after, after, channel.user_id)
+            if session_ids:
+                log.info(f'Removing {len(session_ids)} session(s) that lost access from channel {channel.id}')
+            for sid in session_ids:
+                await sio.leave_room(sid, f'channel:{channel.id}')
+
+
+@asynccontextmanager
+async def note_access_change(note_id: str, db=None):
+    """Around a change to a note's grants: afterwards the sessions of users who lost read access leave its rooms."""
+    before = _read_principals(await AccessGrants.get_grants_by_resource('note', note_id, db=db))
+    try:
+        yield
+    finally:
+        after = _read_principals(await AccessGrants.get_grants_by_resource('note', note_id, db=db))
+        if before - after:
+            note = await Notes.get_note_by_id(note_id)
+            session_ids = await _sessions_that_lost_read(before - after, after, note.user_id if note else None)
+            if session_ids:
+                log.info(f'Removing {len(session_ids)} session(s) that lost access from note {note_id}')
+                await _leave_note_rooms(note_id, session_ids)
+
+
+async def close_note_rooms(note_id: str) -> None:
+    """Empty a deleted note's rooms on every worker and drop its collaborative document."""
+    await sio.close_room(f'note:{note_id}')
+    await sio.close_room(f'doc_note:{note_id}')
+    await YDOC_MANAGER.clear_document(f'note:{note_id}')
 
 
 async def _leave_note_rooms(note_id: str, session_ids: list[str]) -> None:
