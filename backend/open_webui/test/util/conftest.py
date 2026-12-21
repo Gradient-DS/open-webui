@@ -45,3 +45,24 @@ for _var in ('DATABASE_TYPE', 'DATABASE_USER', 'DATABASE_PASSWORD', 'DATABASE_HO
 # also stops being test-file dependent: the schema exists before any
 # test module imports.
 import open_webui.config  # noqa: E402, F401
+
+import pytest_asyncio  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def memory_db(monkeypatch):
+    """An empty in-memory database; model methods run on it when it is passed as ``db``."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import StaticPool
+
+    from open_webui.internal import db as database
+
+    monkeypatch.setattr(database, 'DATABASE_ENABLE_SESSION_SHARING', True)
+    engine = create_async_engine(
+        'sqlite+aiosqlite:///:memory:', connect_args={'check_same_thread': False}, poolclass=StaticPool
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(database.Base.metadata.create_all)
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        yield session
+    await engine.dispose()
