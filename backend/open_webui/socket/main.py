@@ -419,6 +419,38 @@ async def enter_room_for_users(room: str, user_ids: list[str]):
         log.debug('Failed to make users %s join room %s: %s', user_ids, room, e)
 
 
+def get_session_ids_by_user_ids(user_ids) -> list[str]:
+    """Known session IDs of several users, including sessions held by other workers."""
+    user_ids = set(user_ids)
+    if not user_ids:
+        return []
+    session_ids = {sid for user_id in user_ids for sid in get_session_ids_from_room(f'user:{user_id}')}
+    for batch in get_session_pool_batches():
+        session_ids.update(sid for sid, entry in batch if entry and entry.get('id') in user_ids)
+    return list(session_ids)
+
+
+async def leave_room_for_users(room: str, user_ids) -> None:
+    """Take every session of these users out of a room, on whichever worker holds it."""
+    for sid in get_session_ids_by_user_ids(user_ids):
+        try:
+            await sio.leave_room(sid, room)
+        except Exception:
+            log.exception('Failed to make session %s leave room %s', sid, room)
+
+
+async def reconnect_user_sessions(user_ids) -> None:
+    """Close the sessions of users whose access changed; the client reconnects and joins only what it may still read.
+
+    A change that is already committed must not fail because a socket could not be closed.
+    """
+    for sid in get_session_ids_by_user_ids(user_ids):
+        try:
+            await sio.disconnect(sid)
+        except Exception:
+            log.exception('Failed to disconnect session %s', sid)
+
+
 async def disconnect_user_sessions(user_id: str):
     """Disconnect all Socket.IO sessions belonging to a user.
 
@@ -649,14 +681,13 @@ async def note_access_change(note_id: str, db=None):
             await _evict_note_readers(note_id, before - after, after)
 
 
-async def _evict_note_readers(note_id: str, removed: set, kept: set) -> None:
+async def _sessions_that_lost_read(removed: set, kept: set, owner_id: str | None) -> list[str]:
+    """Sessions of users the `removed` read principals covered and the `kept` ones no longer do."""
     lost = await _principal_user_ids(removed)
     readers = await _principal_user_ids(kept)
     if readers is None:
-        return
-    note = await Notes.get_note_by_id(note_id)
-    owner_id = note.user_id if note else None
-    session_ids = [
+        return []
+    return [
         sid
         for batch in get_session_pool_batches()
         for sid, entry in batch
@@ -666,6 +697,33 @@ async def _evict_note_readers(note_id: str, removed: set, kept: set) -> None:
         and (lost is None or entry.get('id') in lost)
         and not can_bypass_access_control(entry)
     ]
+
+
+@asynccontextmanager
+async def channel_access_change(channel, db=None):
+    """Around a change to a channel's grants: afterwards the sessions of users who lost read access leave its room.
+
+    Group and direct-message channels go by membership, not grants; see `leave_room_for_users`.
+    """
+    if channel.type in ('group', 'dm'):
+        yield
+        return
+    before = _read_principals(await AccessGrants.get_grants_by_resource('channel', channel.id, db=db))
+    try:
+        yield
+    finally:
+        after = _read_principals(await AccessGrants.get_grants_by_resource('channel', channel.id, db=db))
+        if before - after:
+            session_ids = await _sessions_that_lost_read(before - after, after, channel.user_id)
+            if session_ids:
+                log.info('Removing %d session(s) that lost access from channel %s', len(session_ids), channel.id)
+            for sid in session_ids:
+                await sio.leave_room(sid, f'channel:{channel.id}')
+
+
+async def _evict_note_readers(note_id: str, removed: set, kept: set) -> None:
+    note = await Notes.get_note_by_id(note_id)
+    session_ids = await _sessions_that_lost_read(removed, kept, note.user_id if note else None)
     if session_ids:
         log.info('Removing %d session(s) that lost access from note %s', len(session_ids), note_id)
         await _leave_note_rooms(note_id, session_ids)
