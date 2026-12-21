@@ -46,6 +46,9 @@ for _var in ('DATABASE_TYPE', 'DATABASE_USER', 'DATABASE_PASSWORD', 'DATABASE_HO
 # test module imports.
 import open_webui.config  # noqa: E402, F401
 
+import importlib  # noqa: E402
+import pkgutil  # noqa: E402
+
 import pytest_asyncio  # noqa: E402
 
 
@@ -55,7 +58,12 @@ async def memory_db(monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from sqlalchemy.pool import StaticPool
 
+    import open_webui.models
     from open_webui.internal import db as database
+
+    # Every table has to be known before the schema is created, whichever models the test itself imports.
+    for module in pkgutil.iter_modules(open_webui.models.__path__):
+        importlib.import_module(f'open_webui.models.{module.name}')
 
     engine = create_async_engine(
         'sqlite+aiosqlite:///:memory:', connect_args={'check_same_thread': False}, poolclass=StaticPool
