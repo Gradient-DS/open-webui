@@ -9,6 +9,23 @@
 		type Props as TippyProps
 	} from 'tippy.js';
 
+	// Formatted tooltips are for text markup only: nothing that restyles the page or can be clicked.
+	const FORMATTED_CONTENT = {
+		FORBID_TAGS: [
+			'style',
+			'link',
+			'form',
+			'input',
+			'button',
+			'textarea',
+			'select',
+			'option',
+			'svg',
+			'math'
+		],
+		FORBID_ATTR: ['style', 'action', 'formaction']
+	};
+
 	export let elementId = '';
 
 	export let as = 'div';
@@ -19,7 +36,7 @@
 	export let touch = true;
 	export let theme = '';
 	export let offset: TippyProps['offset'] = [0, 4];
-	export let allowHTML = true;
+	export let allowHTML = false;
 	export let tippyOptions: Partial<TippyProps> = {};
 	export let interactive = false;
 
@@ -41,7 +58,7 @@
 		if (elementId) {
 			tooltipContent = document.getElementById(elementId);
 		} else {
-			tooltipContent = DOMPurify.sanitize(content);
+			tooltipContent = allowHTML ? DOMPurify.sanitize(content, FORMATTED_CONTENT) : content;
 		}
 
 		// After the element changes, the old instance must be destroyed, otherwise the detached tippy floating DOM will be left behind
