@@ -1860,6 +1860,7 @@
 														.join('\n')
 												)}</pre>`
 											: ''}
+										allowHTML={true}
 										placement="bottom"
 									>
 										<button
