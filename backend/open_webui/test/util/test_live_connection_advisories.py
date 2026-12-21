@@ -241,3 +241,23 @@ async def test_notes_turned_off_closes_live_editing_and_the_note_routes(sockets)
 @pytest.mark.asyncio
 async def test_the_note_routes_answer_while_notes_is_on(sockets):
     assert await notes_router.require_notes_enabled() is None
+
+
+@pytest.mark.asyncio
+async def test_join_channels_and_join_note_need_the_connections_own_session(sockets):
+    """GHSA-vv6c-whfg-7c7f: a token alone does not put another connection into a user's rooms."""
+    unsigned = await sockets.connect('reader', pooled=False)
+    other_account = await sockets.sign_in('outsider')
+    for sid in (unsigned, other_account):
+        await socket_main.join_channel(sid, {'auth': {'token': sockets.token('reader')}})
+        await socket_main.join_note(sid, {'note_id': 'target', 'auth': {'token': sockets.token('reader')}})
+    assert sockets.members(CHANNEL_ROOM) == set()
+    assert sockets.members('note:target') == set()
+
+
+@pytest.mark.asyncio
+async def test_signing_in_as_someone_else_leaves_the_previous_users_rooms(sockets):
+    sid = await sockets.sign_in('reader')
+    assert CHANNEL_ROOM in sockets.rooms(sid)
+    await socket_main.user_join(sid, {'auth': {'token': sockets.token('outsider')}})
+    assert sockets.rooms(sid) == {sid, 'user:outsider'}

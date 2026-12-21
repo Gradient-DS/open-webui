@@ -431,6 +431,13 @@ async def user_join(sid, data):
     if not user:
         return
 
+    # A connection that signs in as someone else keeps nothing of the previous user's rooms.
+    previous = SESSION_POOL.get(sid)
+    if previous and previous.get('id') != user.id:
+        for room in sio.rooms(sid):
+            if room != sid:
+                await sio.leave_room(sid, room)
+
     SESSION_POOL[sid] = {
         **user.model_dump(
             exclude=[
@@ -487,6 +494,11 @@ async def join_channel(sid, data):
     if not user:
         return
 
+    # Only a connection signed in as this user can be found again when access is removed.
+    session_user = SESSION_POOL.get(sid)
+    if not session_user or session_user.get('id') != user.id:
+        return
+
     await join_user_channels(sid, user)
 
 
@@ -506,6 +518,11 @@ async def join_note(sid, data):
 
     user = await Users.get_user_by_id(token_data['id'])
     if not user:
+        return
+
+    # Only a connection signed in as this user can be found again when access is removed.
+    session_user = SESSION_POOL.get(sid)
+    if not session_user or session_user.get('id') != user.id:
         return
 
     if not await has_feature_access(user, 'notes'):
