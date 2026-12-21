@@ -12,6 +12,7 @@ import pycrdt as Y
 from open_webui.models.users import Users, UserNameResponse
 from open_webui.models.channels import Channels
 from open_webui.models.chats import Chats
+from open_webui.models.config import Config
 from open_webui.models.notes import Notes, NoteUpdateForm
 from open_webui.utils.redis import (
     get_sentinels_from_env,
@@ -323,16 +324,29 @@ async def emit_to_users(event: str, data: dict, user_ids: list[str]):
         log.debug(f'Failed to emit event {event} to users {user_ids}: {e}')
 
 
+async def has_feature_access(user, feature: str) -> bool:
+    """Whether `feature` ('channels' or 'notes') is on for the instance and permitted to `user` now.
+
+    `user` is a model or a session dict. Reads the settings an administrator edits, as the HTTP routes do.
+    """
+    if not await Config.get(f'{feature}.enable'):
+        return False
+    user_id, role = (user.get('id'), user.get('role')) if isinstance(user, dict) else (user.id, user.role)
+    return role == 'admin' or await has_permission(user_id, f'features.{feature}', await Config.get('user.permissions'))
+
+
 async def enter_room_for_users(room: str, user_ids: list[str]):
     """
-    Make all sessions of a user join a specific room.
+    Make all sessions of a user join a specific channel room.
     Args:
         room (str): The room to join.
         user_ids (list[str]): The target user's IDs.
     """
     try:
-        for user_id in user_ids:
-            session_ids = get_session_ids_from_room(f'user:{user_id}')
+        for user in await Users.get_users_by_user_ids(user_ids):
+            if not await has_feature_access(user, 'channels'):
+                continue
+            session_ids = get_session_ids_from_room(f'user:{user.id}')
             for sid in session_ids:
                 await sio.enter_room(sid, room)
     except Exception as e:
@@ -432,14 +446,19 @@ async def user_join(sid, data):
 
     await sio.enter_room(sid, f'user:{user.id}')
 
-    # Join all the channels only if user has channels permission
-    if user.role == 'admin' or await has_permission(user.id, 'features.channels'):
-        channels = await Channels.get_channels_by_user_id(user.id)
-        log.debug(f'{channels=}')
-        for channel in channels:
-            await sio.enter_room(sid, f'channel:{channel.id}')
+    await join_user_channels(sid, user)
 
     return {'id': user.id, 'name': user.name}
+
+
+async def join_user_channels(sid: str, user) -> None:
+    """Join the rooms of the user's channels, when Channels is on and permitted to the user now."""
+    if not await has_feature_access(user, 'channels'):
+        return
+    channels = await Channels.get_channels_by_user_id(user.id)
+    log.debug(f'{channels=}')
+    for channel in channels:
+        await sio.enter_room(sid, f'channel:{channel.id}')
 
 
 @sio.on('heartbeat')
@@ -468,12 +487,7 @@ async def join_channel(sid, data):
     if not user:
         return
 
-    # Join all the channels only if user has channels permission
-    if user.role == 'admin' or await has_permission(user.id, 'features.channels'):
-        channels = await Channels.get_channels_by_user_id(user.id)
-        log.debug(f'{channels=}')
-        for channel in channels:
-            await sio.enter_room(sid, f'channel:{channel.id}')
+    await join_user_channels(sid, user)
 
 
 @sio.on('join-note')

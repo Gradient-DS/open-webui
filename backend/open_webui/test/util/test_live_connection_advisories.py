@@ -11,6 +11,7 @@ import pytest_asyncio
 import socketio
 
 from open_webui.models.access_grants import AccessGrants
+from open_webui.models.channels import Channel
 from open_webui.models.groups import Group, GroupMember
 from open_webui.models.notes import Note
 from open_webui.models.users import User
@@ -25,6 +26,7 @@ NOTE_GRANTS = [
     {'principal_type': 'user', 'principal_id': 'writer', 'permission': 'read'},
     {'principal_type': 'user', 'principal_id': 'writer', 'permission': 'write'},
 ]
+CHANNEL_ROOM = 'channel:target'
 
 
 @pytest_asyncio.fixture
@@ -48,6 +50,18 @@ async def sockets(memory_db, monkeypatch):
     monkeypatch.setattr(socket_main, 'stop_item_tasks', AsyncMock())
     monkeypatch.setattr(socket_main, 'create_task', AsyncMock())
 
+    # The settings an administrator edits.
+    settings = {
+        'channels.enable': True,
+        'notes.enable': True,
+        'user.permissions': {'features': {'channels': True, 'notes': True}},
+    }
+
+    async def setting(key, default=None):
+        return settings.get(key, default)
+
+    monkeypatch.setattr(socket_main.Config, 'get', setting)
+
     for person in PEOPLE:
         memory_db.add(
             User(
@@ -63,8 +77,10 @@ async def sockets(memory_db, monkeypatch):
     memory_db.add(Group(id='readers', user_id='owner', name='readers', description='', created_at=1, updated_at=1))
     memory_db.add(GroupMember(id='m', group_id='readers', user_id='reader', created_at=1, updated_at=1))
     memory_db.add(Note(id='target', user_id='owner', title='original', data={}, created_at=1, updated_at=1))
+    memory_db.add(Channel(id='target', user_id='owner', name='original', created_at=1, updated_at=1))
     await memory_db.commit()
     await AccessGrants.set_access_grants('note', 'target', NOTE_GRANTS)
+    await AccessGrants.set_access_grants('channel', 'target', NOTE_GRANTS)
 
     async def connect(person, pooled=True):
         sid = await manager.connect(f'eio-{person}-{len(pool)}', '/')
@@ -74,6 +90,15 @@ async def sockets(memory_db, monkeypatch):
 
     def token(person):
         return create_token({'id': person}, timedelta(minutes=5))
+
+    async def sign_in(person):
+        # A user may hold several connections; each needs its own transport id.
+        sid = await manager.connect(f'eio-{person}-signed-in-{len(pool)}', '/')
+        await socket_main.user_join(sid, {'auth': {'token': token(person)}})
+        return sid
+
+    def deny(feature):
+        settings['user.permissions'] = {'features': {**settings['user.permissions']['features'], feature: False}}
 
     async def open_note(person):
         sid = await connect(person)
@@ -88,7 +113,16 @@ async def sockets(memory_db, monkeypatch):
         return set(socket_main.get_session_ids_from_room(room))
 
     return SimpleNamespace(
-        connect=connect, token=token, open_note=open_note, rooms=rooms, members=members, sent=sent, db=memory_db
+        connect=connect,
+        sign_in=sign_in,
+        token=token,
+        open_note=open_note,
+        rooms=rooms,
+        members=members,
+        sent=sent,
+        settings=settings,
+        deny=deny,
+        db=memory_db,
     )
 
 
@@ -117,3 +151,26 @@ async def test_a_note_document_still_opens_for_its_readers_and_saves_for_its_wri
     socket_main.stop_item_tasks.assert_not_awaited()
     await socket_main.yjs_document_update(writer, {'document_id': 'note:target', 'update': [1]})
     socket_main.stop_item_tasks.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_new_connection_joins_channels_only_while_the_feature_is_permitted(sockets):
+    """GHSA-5j82-qcv2-26x8: the permission an administrator sets decides, not the built-in default."""
+    allowed = await sockets.sign_in('reader')
+    assert sockets.members(CHANNEL_ROOM) == {allowed}
+
+    sockets.deny('channels')
+    denied = await sockets.sign_in('reader')
+    await socket_main.join_channel(denied, {'auth': {'token': sockets.token('reader')}})
+    await socket_main.enter_room_for_users('channel:new', ['reader'])
+    assert denied not in sockets.members(CHANNEL_ROOM)
+    assert sockets.members('channel:new') == set()
+
+
+@pytest.mark.asyncio
+async def test_no_connection_joins_channels_while_channels_is_off(sockets):
+    sockets.settings['channels.enable'] = False
+    for person in ('reader', 'owner'):
+        sid = await sockets.sign_in(person)
+        await socket_main.join_channel(sid, {'auth': {'token': sockets.token(person)}})
+    assert sockets.members(CHANNEL_ROOM) == set()
