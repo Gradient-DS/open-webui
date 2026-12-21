@@ -32,6 +32,7 @@ from open_webui.models.knowledge import (
 )
 from open_webui.models.files import FileUpdateForm
 from open_webui.models.models import ModelForm, Models
+from open_webui.models.users import Users
 from open_webui.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
 from open_webui.retrieval.external import retrieve_external_knowledge, retrieve_external_knowledge_for_connection
 from open_webui.routers.retrieval import (
@@ -1345,17 +1346,20 @@ async def get_pending_knowledge_files(
             detail=ERROR_MESSAGES.NOT_FOUND,
         )
 
-    if not (
-        user.role == 'admin'
-        or knowledge.user_id == user.id
-        or await AccessGrants.has_access(
-            user_id=user.id,
-            resource_type='knowledge',
-            resource_id=knowledge.id,
-            permission='read',
-            db=db,
+    async def may_read(reader, knowledge, db=None) -> bool:
+        return (
+            reader.role == 'admin'
+            or knowledge.user_id == reader.id
+            or await AccessGrants.has_access(
+                user_id=reader.id,
+                resource_type='knowledge',
+                resource_id=knowledge.id,
+                permission='read',
+                db=db,
+            )
         )
-    ):
+
+    if not await may_read(user, knowledge, db=db):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
@@ -1373,6 +1377,12 @@ async def get_pending_knowledge_files(
             if len(pending) == 0:
                 break
             await asyncio.sleep(3)
+
+            # The account or its read access can be withdrawn while the stream is open.
+            reader = await Users.get_user_by_id(user.id)
+            current = await Knowledges.get_knowledge_by_id(id=knowledge_id)
+            if not reader or reader.role not in {'user', 'admin'} or not current or not await may_read(reader, current):
+                break
 
     return StreamingResponse(
         event_stream(id),
