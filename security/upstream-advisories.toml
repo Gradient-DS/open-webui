@@ -13,6 +13,12 @@
 # past the advisory's range.
 
 [[advisory]]
+id = "GHSA-2f84-pc75-783h"
+status = "fixed"
+reason = "A user of a terminal connection without a policy could run commands in any policy on the same orchestrator by naming it in the request path. Such connections now refuse paths that name a policy."
+commits = ["2bc5189777"]
+
+[[advisory]]
 id = "GHSA-2h26-836q-4jh2"
 status = "fixed"
 reason = "Read-only tool recipients could export source code that might contain credentials. Exports now require ownership or write access."
@@ -25,6 +31,18 @@ reason = "Token exchange could retain access after provider roles were revoked. 
 commits = ["5643fc2b61"]
 
 [[advisory]]
+id = "GHSA-2vmf-h3vc-w64c"
+status = "fixed"
+reason = "Checking a personal tool server set to “No authentication” still sent the user’s session token to that server. The check now sends the typed key for Bearer, the session token only for Session and nothing otherwise."
+commits = ["67ed5afc76"]
+
+[[advisory]]
+id = "GHSA-35jx-m99x-j9ww"
+status = "fixed"
+reason = "Anyone who knew a chat’s id could stop its reply through the collaborative editing connection. Collaborative editing now only opens notes the user may access, so a chat id never gets a room or reaches a chat’s tasks."
+commits = ["d7cb11b600"]
+
+[[advisory]]
 id = "GHSA-3vvh-g22g-jq6r"
 status = "fixed"
 reason = "Channel members could impersonate a webhook through message metadata. Message creation and editing now discard client-supplied metadata while preserving server metadata."
@@ -35,6 +53,12 @@ id = "GHSA-5w58-mwmh-vf2m"
 status = "fixed"
 reason = "An impossible recurrence rule could stall the application. Schedule evaluation now runs in a separate cancellable process with a two-second limit, and the scheduler skips rules that time out."
 commits = ["f271072130"]
+
+[[advisory]]
+id = "GHSA-67rj-44q7-wxp2"
+status = "fixed"
+reason = "A crafted chat link or shared prompt could run script in a signed-in user’s session through a prompt input variable. The form that asks for variable values now copies only a fixed list of plain input attributes and drops everything else."
+commits = ["6101723178"]
 
 [[advisory]]
 id = "GHSA-6fjc-5cg3-mgvh"
@@ -121,6 +145,12 @@ reason = "An unrelated directory ID could expose another knowledge base’s stru
 commits = ["e7193bda2e"]
 
 [[advisory]]
+id = "GHSA-mr2p-7qj4-wg92"
+status = "fixed"
+reason = "A user could put markup into another user’s page through text shown in a hover tooltip, such as the title of a shared calendar event. Tooltips now show text as written, and the few that format their own content no longer accept styles or form controls."
+commits = ["d6f6985335"]
+
+[[advisory]]
 id = "GHSA-p6h7-mqq8-q966"
 status = "fixed"
 reason = "Where automatic user provisioning (SCIM) is combined with sign-in through a trusted proxy header or LDAP, the former email address of a renamed user could sign in to that user’s account. These sign-ins now find the account by its current address. Sign-in through an identity provider such as Microsoft Entra never used this lookup."
@@ -173,3 +203,9 @@ id = "GHSA-whgc-vpjx-m3qh"
 status = "fixed"
 reason = "Whitespace-folded recurrence rules could evade frequency checks and stall the application. The parser now follows the calendar library’s whitespace rules and all schedule evaluation has a process time limit."
 commits = ["f271072130"]
+
+[[advisory]]
+id = "GHSA-wxx5-5j27-3rp8"
+status = "fixed"
+reason = "A user allowed to create models could break the model list for everyone with a deeply nested value in a model’s system prompt. Such values are now kept as plain text."
+commits = ["efe72e6b68"]

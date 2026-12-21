@@ -52,3 +52,41 @@ async def test_user_api_still_works_without_following_redirects(proxy):
 @pytest.mark.parametrize('path', ['a/.\t./api/v1/status', 'api/v1/sta\ntus', 'api/v1/sta\rtus'])
 def test_url_control_characters_cannot_change_the_checked_path(path):
     assert terminals._sanitize_proxy_path(path) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'path',
+    [
+        'p/other-policy/execute',
+        'p/other-policy',
+        'p',
+        '/p/other-policy/execute',
+        '%70/other-policy/execute',
+        'x/../p/other-policy/execute',
+    ],
+)
+async def test_a_connection_without_a_policy_cannot_be_pointed_at_one(proxy, path):
+    result = await terminals.proxy_terminal('server', path, proxy.request, proxy.user)
+    assert result.status_code == 403
+    proxy.session.request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_connection_reaches_only_its_own_policy(proxy):
+    proxy.connection['policy_id'] = 'own-policy'
+    result = await terminals.proxy_terminal('server', 'execute', proxy.request, proxy.user)
+    assert result.status_code == 200
+    assert proxy.session.request.await_args.kwargs['url'] == 'https://terminal.example/root/p/own-policy/execute'
+
+    # A policy segment after the pinned prefix is a path inside the own policy, which the orchestrator does not route.
+    await terminals.proxy_terminal('server', 'p/other-policy/execute', proxy.request, proxy.user)
+    sent = proxy.session.request.await_args.kwargs['url']
+    assert sent.startswith('https://terminal.example/root/p/own-policy/')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('path', ['proxy/8080/index.html', 'ports', 'files/read', 'execute'])
+async def test_ordinary_terminal_paths_still_pass_without_a_policy(proxy, path):
+    result = await terminals.proxy_terminal('server', path, proxy.request, proxy.user)
+    assert result.status_code == 200
