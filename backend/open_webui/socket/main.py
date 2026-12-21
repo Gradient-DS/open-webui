@@ -569,6 +569,9 @@ async def join_note(sid, data):
     if not session_user or session_user.get('id') != user.id:
         return
 
+    if not await has_feature_access(user, 'notes'):
+        return
+
     note = await Notes.get_note_by_id(data['note_id'])
     if not note:
         log.error(f'Note {data["note_id"]} not found for user {user.id}')
@@ -767,6 +770,8 @@ async def get_document_note(document_id: str, user, permission: str):
     """The note behind a `note:<id>` document when `user` holds `permission` on it now; None for any other id."""
     if not document_id.startswith('note:'):
         log.warning(f'Rejecting non-note document {document_id}')
+        return None
+    if not await has_feature_access(user, 'notes'):
         return None
     note = await Notes.get_note_by_id(document_id.split(':', 1)[1])
     if not note or not await has_note_access(user, note, permission):
