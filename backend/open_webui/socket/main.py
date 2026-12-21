@@ -577,6 +577,33 @@ def normalize_document_id(document_id: str) -> str:
     return document_id
 
 
+async def has_note_access(user, note, permission: str) -> bool:
+    """Whether `user` (a model or a session dict) holds `permission` on `note` now."""
+    user_id, role = (user.get('id'), user.get('role')) if isinstance(user, dict) else (user.id, user.role)
+    return (
+        role == 'admin'
+        or user_id == note.user_id
+        or await AccessGrants.has_access(
+            user_id=user_id,
+            resource_type='note',
+            resource_id=note.id,
+            permission=permission,
+        )
+    )
+
+
+async def get_document_note(document_id: str, user, permission: str):
+    """The note behind a `note:<id>` document when `user` holds `permission` on it now; None for any other id."""
+    if not document_id.startswith('note:'):
+        log.warning(f'Rejecting non-note document {document_id}')
+        return None
+    note = await Notes.get_note_by_id(document_id.split(':', 1)[1])
+    if not note or not await has_note_access(user, note, permission):
+        log.warning(f'User {user.get("id")} has no {permission} access to document {document_id}')
+        return None
+    return note
+
+
 @sio.on('ydoc:document:join')
 async def ydoc_document_join(sid, data):
     """Handle user joining a document"""
@@ -586,26 +613,8 @@ async def ydoc_document_join(sid, data):
 
     try:
         document_id = normalize_document_id(data['document_id'])
-
-        if document_id.startswith('note:'):
-            note_id = document_id.split(':')[1]
-            note = await Notes.get_note_by_id(note_id)
-            if not note:
-                log.error(f'Note {note_id} not found')
-                return
-
-            if (
-                user.get('role') != 'admin'
-                and user.get('id') != note.user_id
-                and not await AccessGrants.has_access(
-                    user_id=user.get('id'),
-                    resource_type='note',
-                    resource_id=note.id,
-                    permission='read',
-                )
-            ):
-                log.error(f'User {user.get("id")} does not have access to note {note_id}')
-                return
+        if not await get_document_note(document_id, user, 'read'):
+            return
 
         user_id = data.get('user_id', sid)
         user_name = data.get('user_name', 'Anonymous')
@@ -658,29 +667,9 @@ async def ydoc_document_join(sid, data):
 
 
 async def document_save_handler(document_id, data, user):
-    document_id = normalize_document_id(document_id)
-
-    if document_id.startswith('note:'):
-        note_id = document_id.split(':')[1]
-        note = await Notes.get_note_by_id(note_id)
-        if not note:
-            log.error(f'Note {note_id} not found')
-            return
-
-        if (
-            user.get('role') != 'admin'
-            and user.get('id') != note.user_id
-            and not await AccessGrants.has_access(
-                user_id=user.get('id'),
-                resource_type='note',
-                resource_id=note.id,
-                permission='write',
-            )
-        ):
-            log.error(f'User {user.get("id")} does not have write access to note {note_id}')
-            return
-
-        await Notes.update_note_by_id(note_id, NoteUpdateForm(data=data))
+    note = await get_document_note(normalize_document_id(document_id), user, 'write')
+    if note:
+        await Notes.update_note_by_id(note.id, NoteUpdateForm(data=data))
 
 
 @sio.on('ydoc:document:state')
@@ -744,25 +733,8 @@ async def yjs_document_update(sid, data):
         if not user:
             return
 
-        if document_id.startswith('note:'):
-            note_id = document_id.split(':')[1]
-            note = await Notes.get_note_by_id(note_id)
-            if not note:
-                log.error(f'Note {note_id} not found')
-                return
-
-            if (
-                user.get('role') != 'admin'
-                and user.get('id') != note.user_id
-                and not await AccessGrants.has_access(
-                    user_id=user.get('id'),
-                    resource_type='note',
-                    resource_id=note.id,
-                    permission='write',
-                )
-            ):
-                log.warning(f'User {user.get("id")} does not have write access to note {note_id}. Rejecting update.')
-                return
+        if not await get_document_note(document_id, user, 'write'):
+            return
 
         try:
             await stop_item_tasks(REDIS, document_id)
@@ -810,6 +782,8 @@ async def yjs_document_leave(sid, data):
         return
     try:
         document_id = normalize_document_id(data['document_id'])
+        if not document_id.startswith('note:'):
+            return
 
         log.info(f'User {user["id"]} leaving document {document_id}')
 
