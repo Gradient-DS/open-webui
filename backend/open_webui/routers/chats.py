@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from urllib.parse import quote
@@ -290,29 +291,37 @@ def chat_search_snippet(chat: dict, search_text: str, max_length: int = 200) -> 
         messages = messages.values()
 
     needles = list(dict.fromkeys([search_text, *chat_search_terms(search_text)]))
-    for needle in needles:
-        for message in messages:
-            if not isinstance(message, dict):
-                continue
+    # One pass over the messages: each is lowered once, and the earliest needle wins as before.
+    best = None
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
 
-            content = message.get('content')
-            if not isinstance(content, str):
-                continue
+        content = message.get('content')
+        if not isinstance(content, str):
+            continue
 
-            index = content.lower().find(needle)
-            if index == -1:
-                continue
+        lowered = content.lower()
+        for rank, needle in enumerate(needles[: best[0] if best else None]):
+            index = lowered.find(needle)
+            if index != -1:
+                best = (rank, needle, content, index)
+                break
+        if best and best[0] == 0:
+            break
 
-            start = max(index - max_length // 2, 0)
-            end = min(start + max_length, len(content))
-            if index + len(needle) > end:
-                end = min(index + len(needle), len(content))
-                start = max(end - max_length, 0)
+    if not best:
+        return None
 
-            snippet = ' '.join(content[start:end].split())
-            return f'{"..." if start else ""}{snippet}{"..." if end < len(content) else ""}'
+    _, needle, content, index = best
+    start = max(index - max_length // 2, 0)
+    end = min(start + max_length, len(content))
+    if index + len(needle) > end:
+        end = min(index + len(needle), len(content))
+        start = max(end - max_length, 0)
 
-    return None
+    snippet = ' '.join(content[start:end].split())
+    return f'{"..." if start else ""}{snippet}{"..." if end < len(content) else ""}'
 
 
 async def get_chat_config_values() -> dict:
@@ -981,7 +990,10 @@ async def search_user_chats(
 
     search_text = chat_search_content_text(text)
     chat_list = []
-    for chat in await Chats.get_chats_by_user_id_and_search_text(user.id, text, skip=skip, limit=limit, db=db):
+    chats = await Chats.get_chats_by_user_id_and_search_text(user.id, text, skip=skip, limit=limit, db=db)
+    # Previews scan every message of every match: keep that off the event loop.
+    snippets = await asyncio.to_thread(lambda: [chat_search_snippet(chat.chat, search_text) for chat in chats])
+    for chat, snippet in zip(chats, snippets):
         # Explicit fields: model_dump() would deep-copy the entire chat blob per row
         chat_list.append(
             ChatTitleIdResponse(
@@ -990,7 +1002,7 @@ async def search_user_chats(
                 updated_at=chat.updated_at,
                 created_at=chat.created_at,
                 last_read_at=chat.last_read_at,
-                snippet=chat_search_snippet(chat.chat, search_text),
+                snippet=snippet,
             )
         )
 
