@@ -44,7 +44,7 @@ describe('tooltip content', () => {
 			formatted
 		);
 		const box = document.createElement('div');
-		box.innerHTML = html;
+		box.innerHTML = String(html);
 		expect(box.querySelector('style, svg, form, button, input, [style], [action]')).toBeNull();
 		expect(box.querySelector('p b')?.textContent).toBe('two');
 		expect(box.querySelector('pre')?.textContent).toBe('x');
