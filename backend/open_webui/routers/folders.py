@@ -167,6 +167,16 @@ async def create_folder(
             detail=ERROR_MESSAGES.DEFAULT('Folder already exists'),
         )
 
+    if (
+        form_data.data
+        and 'files' in form_data.data
+        and not await can_read_all_folder_files(form_data.data['files'], user, db=db)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
+        )
+
     # Check if creating a subfolder in a shared folder
     if form_data.parent_id:
         parent = await Folders.get_folder_by_id(form_data.parent_id, db=db)
@@ -212,16 +222,6 @@ async def create_folder(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=ERROR_MESSAGES.DEFAULT('Error creating folder'),
                 )
-
-    if (
-        form_data.data
-        and 'files' in form_data.data
-        and not await can_read_all_folder_files(form_data.data['files'], user, db=db)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
-        )
 
     try:
         sharing = folder_sharing.changing(user.id) if (form_data.data or {}).get('files') else nullcontext()
@@ -372,6 +372,15 @@ async def update_folder_name_by_id(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
                 )
+            # Editors send back the owner's existing entries, so only new ones are checked against the editor.
+            if folder.user_id != user.id:
+                existing_files = (folder.data or {}).get('files') or []
+                added_files = [entry for entry in form_data.data['files'] or [] if entry not in existing_files]
+                if not await can_read_all_folder_files(added_files, user, db=db):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
+                    )
             # [Gradient] A folder share shares its knowledge: only the owner adds to it, others may remove.
             if (
                 configured()

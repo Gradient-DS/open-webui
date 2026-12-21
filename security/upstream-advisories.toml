@@ -13,16 +13,40 @@
 # past the advisory's range.
 
 [[advisory]]
+id = "GHSA-2f84-pc75-783h"
+status = "fixed"
+reason = "A user of a terminal connection without a policy could run commands in any policy on the same orchestrator by naming it in the request path. Such connections now refuse paths that name a policy."
+commits = ["2bc5189777"]
+
+[[advisory]]
 id = "GHSA-2h26-836q-4jh2"
 status = "fixed"
 reason = "Read-only tool recipients could export source code that might contain credentials. Exports now require ownership or write access."
 commits = ["5b72e55d14"]
 
 [[advisory]]
+id = "GHSA-2r6p-wf9r-6px4"
+status = "fixed"
+reason = "A signed-in user could stall the application for everyone by saving a calendar event that repeats very often. Repeating events are now worked out in a separate process with a two-second limit, and an event that takes longer is shown on its original date only."
+commits = ["4080e2f6b3"]
+
+[[advisory]]
 id = "GHSA-2rr4-q6pg-m5g3"
 status = "fixed"
 reason = "Token exchange could retain access after provider roles were revoked. It now checks roles from the validated provider token and refuses exchanges without the required role claims."
 commits = ["5643fc2b61"]
+
+[[advisory]]
+id = "GHSA-2vmf-h3vc-w64c"
+status = "fixed"
+reason = "Checking a personal tool server set to “No authentication” still sent the user’s session token to that server. The check now sends the typed key for Bearer, the session token only for Session and nothing otherwise."
+commits = ["67ed5afc76"]
+
+[[advisory]]
+id = "GHSA-35jx-m99x-j9ww"
+status = "fixed"
+reason = "Anyone who knew a chat’s id could stop its reply through the collaborative editing connection. Collaborative editing now only opens notes the user may access, so a chat id never gets a room or reaches a chat’s tasks."
+commits = ["d7cb11b600"]
 
 [[advisory]]
 id = "GHSA-3vvh-g22g-jq6r"
@@ -43,6 +67,12 @@ reason = "An impossible recurrence rule could stall the application. Schedule ev
 commits = ["f271072130"]
 
 [[advisory]]
+id = "GHSA-67rj-44q7-wxp2"
+status = "fixed"
+reason = "A crafted chat link or shared prompt could run script in a signed-in user’s session through a prompt input variable. The form that asks for variable values now copies only a fixed list of plain input attributes and drops everything else."
+commits = ["6101723178"]
+
+[[advisory]]
 id = "GHSA-6fjc-5cg3-mgvh"
 status = "fixed"
 reason = "Forking a chat could add it to a folder after write access was revoked. A fork now keeps its folder only when the caller can still write there."
@@ -53,6 +83,12 @@ id = "GHSA-6g45-8g27-fh8q"
 status = "fixed"
 reason = "An open terminal could remain usable after access was revoked. Terminal WebSockets now recheck the token, user role, connection and access every ten seconds and close when a check fails."
 commits = ["de4e619fb4"]
+
+[[advisory]]
+id = "GHSA-79v5-rfcw-rq43"
+status = "fixed"
+reason = "A member removed from a group channel could become a member again through a message sent at the moment of removal or through a channel webhook they had created. Posting a message no longer adds its author to a group or direct message channel."
+commits = ["3321eaaa2c"]
 
 [[advisory]]
 id = "GHSA-7f97-6wqf-6hqp"
@@ -67,6 +103,24 @@ reason = "A user denied the Channels feature could still post into channels thro
 commits = ["e3c2b0e3f5"]
 
 [[advisory]]
+id = "GHSA-84m2-j8c5-mhm8"
+status = "fixed"
+reason = "Someone with write access to another user’s folder could attach that user’s other private knowledge bases, files and notes to it and read them through a chat in the folder. What an editor attaches is now also checked against the editor; where sharing a folder shares its knowledge, only the folder’s owner could already add to it."
+commits = ["b4953f42ac"]
+
+[[advisory]]
+id = "GHSA-8j6j-g4r7-c5hg"
+status = "fixed"
+reason = "A signed-in user could exhaust server memory by having the application fetch a small compressed page that unpacks to a very large one. Fetches of web pages, documents, remote images and profile pictures now ask for an uncompressed answer and refuse one that arrives compressed anyway."
+commits = ["d5ae5fa6e2"]
+
+[[advisory]]
+id = "GHSA-8pg6-28mw-q5h7"
+status = "fixed"
+reason = "Someone who lost write access to a shared calendar could still change, cancel and delete the events they had created there through the chat’s calendar tools. The tools now check the caller’s current access to the calendar on every call."
+commits = ["da73c56f94"]
+
+[[advisory]]
 id = "GHSA-9cxp-636w-4997"
 status = "fixed"
 reason = "Cached file metadata could preserve knowledge-base access after a file was removed. File access now follows current associations rather than the cached collection name."
@@ -77,6 +131,12 @@ id = "GHSA-9wj4-mcm3-ppj6"
 status = "fixed"
 reason = "User-authored Markdown tool embeds could run scripts. Embed rendering now requires explicit caller permission, propagated through every renderer and disabled for shared views and channel messages."
 commits = ["c6619ebbe3"]
+
+[[advisory]]
+id = "GHSA-cqhx-jx4r-qwmj"
+status = "fixed"
+reason = "A chat search with very many words could keep the application from answering anyone while it built result previews. Search now uses at most twelve words, reads each message once for the preview, and builds previews outside the main request loop."
+commits = ["23664ea997"]
 
 [[advisory]]
 id = "GHSA-f9xp-mfmq-x6cg"
@@ -109,6 +169,18 @@ reason = "Nested search repetitions could exhaust memory during pattern compilat
 commits = ["ef93509c01"]
 
 [[advisory]]
+id = "GHSA-h8qr-3g95-54jv"
+status = "fixed"
+reason = "A signed-in user without access to a shared chat could keep a copy of it if the copy request coincided with the owner withdrawing the share. Access is now checked before the shared chat is loaded, and a withdrawn share is refused."
+commits = ["896ebaacb6"]
+
+[[advisory]]
+id = "GHSA-h9jx-3mpr-8rpf"
+status = "fixed"
+reason = "A specially shaped chat message could make the cleanup that runs after each answer take many seconds and stall the application. The cleanup patterns now run in time proportional to the length of the message."
+commits = ["2df024ab8e"]
+
+[[advisory]]
 id = "GHSA-hm62-64q2-6gxw"
 status = "fixed"
 reason = "Explicit provider indexes could bypass the normal backend selection rules. Listing handlers now require an administrator for both query and path indexes; inference indexes remain checked independently of model-access bypass."
@@ -127,16 +199,52 @@ reason = "An unrelated directory ID could expose another knowledge base’s stru
 commits = ["e7193bda2e"]
 
 [[advisory]]
+id = "GHSA-mqmp-w2jp-4c52"
+status = "fixed"
+reason = "A document archive uploaded under a legacy file name such as .xls skipped the check on its unpacked size and could exhaust server memory. The check now recognises archives by their content and applies to every upload."
+commits = ["b3006ce457"]
+
+[[advisory]]
+id = "GHSA-mr2p-7qj4-wg92"
+status = "fixed"
+reason = "A user could put markup into another user’s page through text shown in a hover tooltip, such as the title of a shared calendar event. Tooltips now show text as written, and the few that format their own content no longer accept styles or form controls."
+commits = ["d6f6985335"]
+
+[[advisory]]
+id = "GHSA-p6h7-mqq8-q966"
+status = "fixed"
+reason = "Where automatic user provisioning (SCIM) is combined with sign-in through a trusted proxy header or LDAP, the former email address of a renamed user could sign in to that user’s account. These sign-ins now find the account by its current address. Sign-in through an identity provider such as Microsoft Entra never used this lookup."
+commits = ["1b77b5e422"]
+
+[[advisory]]
+id = "GHSA-ph3r-m5hq-vj98"
+status = "fixed"
+reason = "Any signed-in user could list groups that are closed to sharing, with their permissions and settings, without being a member. That list now holds only the groups the caller belongs to."
+commits = ["21441c1c5e"]
+
+[[advisory]]
 id = "GHSA-q46m-r89w-j74p"
 status = "fixed"
 reason = "Terminal users could reach administrator APIs using the connection’s shared key. The proxy now blocks administrator paths after URL normalization and refuses upstream redirects."
 commits = ["69b1ed3695"]
 
 [[advisory]]
+id = "GHSA-q9fw-h4r9-jxf3"
+status = "fixed"
+reason = "On the SQLite database, a search term with many wildcards could stall the application. The matching function now handles each part of the term once, so wildcards no longer add cost; deployments on PostgreSQL, including ours, never used this function."
+commits = ["b03da6ab2c"]
+
+[[advisory]]
 id = "GHSA-qpqv-xwg8-cqpj"
 status = "fixed"
 reason = "A shared citation could open a script URL in the viewer’s session. Citation embeds now allow only HTTP, HTTPS or protocol-relative URLs and otherwise open the safe citation dialog."
 commits = ["2e1fcdfd41"]
+
+[[advisory]]
+id = "GHSA-qr5w-jj54-4mm9"
+status = "fixed"
+reason = "A user allowed to manage notification webhooks could stall the application by saving an address whose name server never answers. The address check now runs in the background, so a slow lookup no longer holds up other requests."
+commits = ["7ea6e1749c"]
 
 [[advisory]]
 id = "GHSA-qvx5-rxp3-x99v"
@@ -179,6 +287,12 @@ id = "GHSA-whgc-vpjx-m3qh"
 status = "fixed"
 reason = "Whitespace-folded recurrence rules could evade frequency checks and stall the application. The parser now follows the calendar library’s whitespace rules and all schedule evaluation has a process time limit."
 commits = ["f271072130"]
+
+[[advisory]]
+id = "GHSA-wxx5-5j27-3rp8"
+status = "fixed"
+reason = "A user allowed to create models could break the model list for everyone with a deeply nested value in a model’s system prompt. Such values are now kept as plain text."
+commits = ["efe72e6b68"]
 
 [[advisory]]
 id = "GHSA-xq59-mj6h-rmgr"
