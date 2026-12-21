@@ -51,18 +51,20 @@ import pytest_asyncio  # noqa: E402
 
 @pytest_asyncio.fixture
 async def memory_db(monkeypatch):
-    """An empty in-memory database; model methods run on it when it is passed as ``db``."""
+    """An empty in-memory database that every model method runs on, with or without a passed session."""
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from sqlalchemy.pool import StaticPool
 
     from open_webui.internal import db as database
 
-    monkeypatch.setattr(database, 'DATABASE_ENABLE_SESSION_SHARING', True)
     engine = create_async_engine(
         'sqlite+aiosqlite:///:memory:', connect_args={'check_same_thread': False}, poolclass=StaticPool
     )
     async with engine.begin() as connection:
         await connection.run_sync(database.Base.metadata.create_all)
-    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+    sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(database, 'AsyncSessionLocal', sessions)
+    monkeypatch.setattr(database, 'DATABASE_ENABLE_SESSION_SHARING', True)
+    async with sessions() as session:
         yield session
     await engine.dispose()
