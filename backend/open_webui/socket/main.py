@@ -508,6 +508,9 @@ async def join_note(sid, data):
     if not user:
         return
 
+    if not await has_feature_access(user, 'notes'):
+        return
+
     note = await Notes.get_note_by_id(data['note_id'])
     if not note:
         log.error(f'Note {data["note_id"]} not found for user {user.id}')
@@ -606,10 +609,20 @@ async def has_note_access(user, note, permission: str) -> bool:
     )
 
 
+async def _leave_note_rooms(note_id: str, session_ids: list[str]) -> None:
+    """Take sessions out of the note's rooms on whichever worker holds them."""
+    for sid in session_ids:
+        await sio.leave_room(sid, f'note:{note_id}')
+        await sio.leave_room(sid, f'doc_note:{note_id}')
+        await YDOC_MANAGER.remove_user(document_id=f'note:{note_id}', user_id=sid)
+
+
 async def get_document_note(document_id: str, user, permission: str):
     """The note behind a `note:<id>` document when `user` holds `permission` on it now; None for any other id."""
     if not document_id.startswith('note:'):
         log.warning(f'Rejecting non-note document {document_id}')
+        return None
+    if not await has_feature_access(user, 'notes'):
         return None
     note = await Notes.get_note_by_id(document_id.split(':', 1)[1])
     if not note or not await has_note_access(user, note, permission):
@@ -689,6 +702,9 @@ async def document_save_handler(document_id, data, user):
 @sio.on('ydoc:document:state')
 async def yjs_document_state(sid, data):
     """Send the current state of the Yjs document to the user"""
+    user = SESSION_POOL.get(sid)
+    if not user:
+        return
     try:
         document_id = data['document_id']
 
@@ -699,6 +715,11 @@ async def yjs_document_state(sid, data):
 
         if sid not in active_session_ids:
             log.warning(f'Session {sid} not in room {room}. Cannot send state.')
+            return
+
+        # The room was joined earlier; the feature or the access may have been withdrawn since.
+        if not await get_document_note(document_id, user, 'read'):
+            await _leave_note_rooms(document_id.split(':', 1)[1], [sid])
             return
 
         if not await YDOC_MANAGER.document_exists(document_id):
@@ -832,6 +853,9 @@ async def yjs_awareness_update(sid, data):
         document_id = normalize_document_id(data['document_id'])
         room = f'doc_{document_id}'
         if room not in sio.rooms(sid):  # must have joined the document first
+            return
+        if not await get_document_note(document_id, user, 'read'):
+            await _leave_note_rooms(document_id.split(':', 1)[1], [sid])
             return
         update = data['update']
 

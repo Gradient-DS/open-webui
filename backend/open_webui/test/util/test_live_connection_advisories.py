@@ -9,12 +9,15 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 import socketio
+from fastapi import HTTPException
 
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.channels import Channel
+from open_webui.models.config import Config
 from open_webui.models.groups import Group, GroupMember
-from open_webui.models.notes import Note
+from open_webui.models.notes import Note, Notes
 from open_webui.models.users import User
+from open_webui.routers import notes as notes_router
 from open_webui.socket import main as socket_main
 from open_webui.socket.utils import YdocManager
 from open_webui.utils.auth import create_token
@@ -60,7 +63,7 @@ async def sockets(memory_db, monkeypatch):
     async def setting(key, default=None):
         return settings.get(key, default)
 
-    monkeypatch.setattr(socket_main.Config, 'get', setting)
+    monkeypatch.setattr(Config, 'get', setting)
 
     for person in PEOPLE:
         memory_db.add(
@@ -76,7 +79,16 @@ async def sockets(memory_db, monkeypatch):
         )
     memory_db.add(Group(id='readers', user_id='owner', name='readers', description='', created_at=1, updated_at=1))
     memory_db.add(GroupMember(id='m', group_id='readers', user_id='reader', created_at=1, updated_at=1))
-    memory_db.add(Note(id='target', user_id='owner', title='original', data={}, created_at=1, updated_at=1))
+    memory_db.add(
+        Note(
+            id='target',
+            user_id='owner',
+            title='original',
+            data={'content': {'md': 'original'}},
+            created_at=1,
+            updated_at=1,
+        )
+    )
     memory_db.add(Channel(id='target', user_id='owner', name='original', created_at=1, updated_at=1))
     await memory_db.commit()
     await AccessGrants.set_access_grants('note', 'target', NOTE_GRANTS)
@@ -174,3 +186,58 @@ async def test_no_connection_joins_channels_while_channels_is_off(sockets):
         sid = await sockets.sign_in(person)
         await socket_main.join_channel(sid, {'auth': {'token': sockets.token(person)}})
     assert sockets.members(CHANNEL_ROOM) == set()
+
+
+async def refused_live(sockets, person) -> bool:
+    """Open the note on a new connection and report whether every live path stayed closed."""
+    sid = await sockets.open_note(person)
+    return not any(room in sockets.rooms(sid) for room in NOTE_ROOMS)
+
+
+@pytest.mark.asyncio
+async def test_live_editing_needs_the_notes_permission(sockets):
+    """GHSA-jw8r-x6r2-38v3: a user denied Notes cannot read or edit a shared note over a live connection."""
+    writer = await sockets.open_note('writer')
+    reader = await sockets.open_note('reader')
+    sockets.deny('notes')
+    assert await refused_live(sockets, 'reader')
+
+    # Connections opened before the denial can no longer read state, save or broadcast.
+    sockets.sent.clear()
+    update = {'document_id': 'note:target', 'update': [1], 'data': {'content': {'md': 'changed'}}}
+    await socket_main.yjs_document_update(writer, update)
+    await socket_main.document_save_handler('note:target', update['data'], {'id': 'writer', 'role': 'user'})
+    await socket_main.yjs_document_state(reader, {'document_id': 'note:target'})
+    await socket_main.yjs_awareness_update(writer, {'document_id': 'note:target', 'update': [1]})
+    assert sockets.sent == []
+    socket_main.create_task.assert_not_awaited()
+    assert (await Notes.get_note_by_id('target')).data == {'content': {'md': 'original'}}
+    assert not any(room in sockets.rooms(reader) for room in NOTE_ROOMS)
+
+
+@pytest.mark.asyncio
+async def test_notes_turned_off_closes_live_editing_and_the_note_routes(sockets):
+    """GHSA-7f97-6wqf-6hqp: with Notes off for the instance nobody reads or edits notes, live or by route."""
+    owner = await sockets.open_note('owner')
+    sockets.settings['notes.enable'] = False
+    for person in ('reader', 'writer', 'admin'):
+        assert await refused_live(sockets, person)
+
+    sockets.sent.clear()
+    update = {'document_id': 'note:target', 'update': [1], 'data': {'content': {'md': 'changed'}}}
+    await socket_main.yjs_document_update(owner, update)
+    assert sockets.sent == []
+    socket_main.create_task.assert_not_awaited()
+
+    with pytest.raises(HTTPException) as refused:
+        await notes_router.require_notes_enabled()
+    assert refused.value.status_code == 403
+    assert all(
+        dependency.dependency is notes_router.require_notes_enabled for dependency in notes_router.router.dependencies
+    )
+    assert notes_router.router.dependencies
+
+
+@pytest.mark.asyncio
+async def test_the_note_routes_answer_while_notes_is_on(sockets):
+    assert await notes_router.require_notes_enabled() is None
