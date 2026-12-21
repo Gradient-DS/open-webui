@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from multidict import CIMultiDict
 from open_webui.routers import retrieval
 
 
@@ -15,7 +16,9 @@ async def test_url_download_derives_type_from_filename(monkeypatch, declared, fi
         yield b'content'
 
     response = MagicMock()
-    response.headers = {'Content-Type': declared, 'Content-Disposition': f'attachment; filename="{filename}"'}
+    response.headers = CIMultiDict(
+        {'Content-Type': declared, 'Content-Disposition': f'attachment; filename="{filename}"'}
+    )
     response.content = SimpleNamespace(iter_chunked=chunks)
     session = MagicMock()
     session.get.return_value.__aenter__.return_value = response
