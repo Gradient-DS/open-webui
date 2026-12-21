@@ -70,3 +70,57 @@ def test_all_legacy_recurrence_calls_are_awaited():
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in names:
                 assert isinstance(parents[node], ast.Await), (relative, node.lineno)
+
+
+def _minutely_event_from_1970() -> dict:
+    return {'id': 'event', 'start_at': 0, 'end_at': 3_600_000_000_000, 'rrule': 'FREQ=MINUTELY'}
+
+
+@pytest.mark.asyncio
+async def test_calendar_expansion_times_out_while_the_event_loop_keeps_serving():
+    from open_webui.utils.calendar import expand_recurring_event
+
+    start_ns = int(dt.datetime(2026, 1, 1).timestamp()) * 1_000_000_000
+    end_ns = int(dt.datetime(2026, 2, 1).timestamp()) * 1_000_000_000
+    ticks = []
+    finished = asyncio.Event()
+
+    async def heartbeat():
+        while not finished.is_set():
+            ticks.append(time.monotonic())
+            await asyncio.sleep(0.01)
+
+    pulse = asyncio.create_task(heartbeat())
+    started = time.monotonic()
+    try:
+        with pytest.raises(recurrence.RecurrenceEvaluationTimeout):
+            await recurrence.evaluate_recurrence(
+                expand_recurring_event, _minutely_event_from_1970(), start_ns, end_ns, 'UTC'
+            )
+    finally:
+        finished.set()
+        await pulse
+    assert time.monotonic() - started < 4
+    assert len(ticks) > 10
+
+
+@pytest.mark.asyncio
+async def test_calendar_expansion_in_a_worker_returns_the_same_instances():
+    from open_webui.utils.calendar import expand_recurring_event
+
+    start_ns = int(dt.datetime(2026, 1, 1).timestamp()) * 1_000_000_000
+    end_ns = int(dt.datetime(2026, 1, 8).timestamp()) * 1_000_000_000
+    event = {'id': 'event', 'start_at': start_ns, 'end_at': start_ns + 3_600_000_000_000, 'rrule': 'FREQ=DAILY'}
+    instances = await recurrence.evaluate_recurrence(expand_recurring_event, event, start_ns, end_ns, 'UTC')
+    assert instances == expand_recurring_event(event, start_ns, end_ns, tz='UTC')
+    assert len(instances) == 7
+
+
+def test_calendar_range_route_never_expands_on_the_event_loop():
+    tree = ast.parse((Path(__file__).resolve().parents[2] / 'routers/calendar.py').read_text())
+    calls = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'expand_recurring_event'
+    ]
+    assert calls == []
