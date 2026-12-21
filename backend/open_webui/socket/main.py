@@ -32,6 +32,7 @@ from open_webui.env import (
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.channels import Channels
 from open_webui.models.chats import Chats
+from open_webui.models.config import Config
 from open_webui.models.folders import Folders
 from open_webui.models.groups import Groups
 from open_webui.models.notes import Notes, NoteUpdateForm
@@ -389,20 +390,65 @@ async def emit_to_users(event: str, data: dict, user_ids: list[str]):
         log.debug('Failed to emit event %s to users %s: %s', event, user_ids, e)
 
 
+async def has_feature_access(user, feature: str) -> bool:
+    """Whether `feature` ('channels' or 'notes') is on for the instance and permitted to `user` now.
+
+    `user` is a model or a session dict. Reads the settings an administrator edits, as the HTTP routes do.
+    """
+    if not await Config.get(f'{feature}.enable'):
+        return False
+    user_id, role = (user.get('id'), user.get('role')) if isinstance(user, dict) else (user.id, user.role)
+    return role == 'admin' or await has_permission(user_id, f'features.{feature}', await Config.get('user.permissions'))
+
+
 async def enter_room_for_users(room: str, user_ids: list[str]):
     """
-    Make all sessions of a user join a specific room.
+    Make all sessions of a user join a specific channel room.
     Args:
         room (str): The room to join.
         user_ids (list[str]): The target user's IDs.
     """
     try:
-        for user_id in user_ids:
-            session_ids = get_session_ids_from_room(f'user:{user_id}')
+        for user in await Users.get_users_by_user_ids(user_ids):
+            if not await has_feature_access(user, 'channels'):
+                continue
+            session_ids = get_session_ids_from_room(f'user:{user.id}')
             for sid in session_ids:
                 await sio.enter_room(sid, room)
     except Exception as e:
         log.debug('Failed to make users %s join room %s: %s', user_ids, room, e)
+
+
+def get_session_ids_by_user_ids(user_ids) -> list[str]:
+    """Known session IDs of several users, including sessions held by other workers."""
+    user_ids = set(user_ids)
+    if not user_ids:
+        return []
+    session_ids = {sid for user_id in user_ids for sid in get_session_ids_from_room(f'user:{user_id}')}
+    for batch in get_session_pool_batches():
+        session_ids.update(sid for sid, entry in batch if entry and entry.get('id') in user_ids)
+    return list(session_ids)
+
+
+async def leave_room_for_users(room: str, user_ids) -> None:
+    """Take every session of these users out of a room, on whichever worker holds it."""
+    for sid in get_session_ids_by_user_ids(user_ids):
+        try:
+            await sio.leave_room(sid, room)
+        except Exception:
+            log.exception('Failed to make session %s leave room %s', sid, room)
+
+
+async def reconnect_user_sessions(user_ids) -> None:
+    """Close the sessions of users whose access changed; the client reconnects and joins only what it may still read.
+
+    A change that is already committed must not fail because a socket could not be closed.
+    """
+    for sid in get_session_ids_by_user_ids(user_ids):
+        try:
+            await sio.disconnect(sid)
+        except Exception:
+            log.exception('Failed to disconnect session %s', sid)
 
 
 async def disconnect_user_sessions(user_id: str):
@@ -492,18 +538,30 @@ async def user_join(sid, data):
         'last_seen_at': int(time.time()),
     }
 
+    # A connection that signs in as someone else keeps nothing of the previous user's rooms.
+    previous = await get_socket_session_user(sid)
+    if previous and previous.get('id') != user.id:
+        for room in sio.rooms(sid):
+            if room != sid:
+                await sio.leave_room(sid, room)
+
     SESSION_POOL[sid] = socket_user
     await sio.save_session(sid, {'user': socket_user})
     await sio.enter_room(sid, f'user:{user.id}')
 
-    # Join all the channels only if user has channels permission
-    if user.role == 'admin' or await has_permission(user.id, 'features.channels'):
-        channels = await Channels.get_channels_by_user_id(user.id)
-        log.debug('channels=%r', channels)
-        for channel in channels:
-            await sio.enter_room(sid, f'channel:{channel.id}')
+    await join_user_channels(sid, user)
 
     return {'id': user.id, 'name': user.name}
+
+
+async def join_user_channels(sid: str, user) -> None:
+    """Join the rooms of the user's channels, when Channels is on and permitted to the user now."""
+    if not await has_feature_access(user, 'channels'):
+        return
+    channels = await Channels.get_channels_by_user_id(user.id)
+    log.debug('channels=%r', channels)
+    for channel in channels:
+        await sio.enter_room(sid, f'channel:{channel.id}')
 
 
 @sio.on('heartbeat')
@@ -528,12 +586,12 @@ async def join_channel(sid, data):
     if not user:
         return
 
-    # Join all the channels only if user has channels permission
-    if user.role == 'admin' or await has_permission(user.id, 'features.channels'):
-        channels = await Channels.get_channels_by_user_id(user.id)
-        log.debug('channels=%r', channels)
-        for channel in channels:
-            await sio.enter_room(sid, f'channel:{channel.id}')
+    # Only sessions in the session pool can be found again when access is revoked.
+    session_user = await get_socket_session_user(sid)
+    if not session_user or session_user.get('id') != user.id:
+        return
+
+    await join_user_channels(sid, user)
 
 
 @sio.on('join-note')
@@ -553,6 +611,9 @@ async def join_note(sid, data):
     # Only sessions in the session pool can be found again when access is revoked.
     session_user = await get_socket_session_user(sid)
     if not session_user or session_user.get('id') != user.id:
+        return
+
+    if not await has_feature_access(user, 'notes'):
         return
 
     note = await Notes.get_note_by_id(data['note_id'])
@@ -620,14 +681,13 @@ async def note_access_change(note_id: str, db=None):
             await _evict_note_readers(note_id, before - after, after)
 
 
-async def _evict_note_readers(note_id: str, removed: set, kept: set) -> None:
+async def _sessions_that_lost_read(removed: set, kept: set, owner_id: str | None) -> list[str]:
+    """Sessions of users the `removed` read principals covered and the `kept` ones no longer do."""
     lost = await _principal_user_ids(removed)
     readers = await _principal_user_ids(kept)
     if readers is None:
-        return
-    note = await Notes.get_note_by_id(note_id)
-    owner_id = note.user_id if note else None
-    session_ids = [
+        return []
+    return [
         sid
         for batch in get_session_pool_batches()
         for sid, entry in batch
@@ -637,6 +697,33 @@ async def _evict_note_readers(note_id: str, removed: set, kept: set) -> None:
         and (lost is None or entry.get('id') in lost)
         and not can_bypass_access_control(entry)
     ]
+
+
+@asynccontextmanager
+async def channel_access_change(channel, db=None):
+    """Around a change to a channel's grants: afterwards the sessions of users who lost read access leave its room.
+
+    Group and direct-message channels go by membership, not grants; see `leave_room_for_users`.
+    """
+    if channel.type in ('group', 'dm'):
+        yield
+        return
+    before = _read_principals(await AccessGrants.get_grants_by_resource('channel', channel.id, db=db))
+    try:
+        yield
+    finally:
+        after = _read_principals(await AccessGrants.get_grants_by_resource('channel', channel.id, db=db))
+        if before - after:
+            session_ids = await _sessions_that_lost_read(before - after, after, channel.user_id)
+            if session_ids:
+                log.info('Removing %d session(s) that lost access from channel %s', len(session_ids), channel.id)
+            for sid in session_ids:
+                await sio.leave_room(sid, f'channel:{channel.id}')
+
+
+async def _evict_note_readers(note_id: str, removed: set, kept: set) -> None:
+    note = await Notes.get_note_by_id(note_id)
+    session_ids = await _sessions_that_lost_read(removed, kept, note.user_id if note else None)
     if session_ids:
         log.info('Removing %d session(s) that lost access from note %s', len(session_ids), note_id)
         await _leave_note_rooms(note_id, session_ids)
@@ -753,6 +840,8 @@ async def get_document_note(document_id: str, user, permission: str):
     """The note behind a `note:<id>` document when `user` holds `permission` on it now; None for any other id."""
     if not document_id.startswith('note:'):
         log.warning(f'Rejecting non-note document {document_id}')
+        return None
+    if not await has_feature_access(user, 'notes'):
         return None
     note = await Notes.get_note_by_id(document_id.split(':', 1)[1])
     if not note or not await has_note_access(user, note, permission):

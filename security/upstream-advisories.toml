@@ -55,6 +55,12 @@ reason = "Channel members could impersonate a webhook through message metadata. 
 commits = ["fc947078a6"]
 
 [[advisory]]
+id = "GHSA-5j82-qcv2-26x8"
+status = "fixed"
+reason = "Users denied the Channels feature kept receiving new channel messages on a new live connection. Live connections now check the administrator’s current Channels settings before subscribing a user to channels."
+commits = ["2ec3efdb62"]
+
+[[advisory]]
 id = "GHSA-5w58-mwmh-vf2m"
 status = "fixed"
 reason = "An impossible recurrence rule could stall the application. Schedule evaluation now runs in a separate cancellable process with a two-second limit, and the scheduler skips rules that time out."
@@ -83,6 +89,18 @@ id = "GHSA-79v5-rfcw-rq43"
 status = "fixed"
 reason = "A member removed from a group channel could become a member again through a message sent at the moment of removal or through a channel webhook they had created. Posting a message no longer adds its author to a group or direct message channel."
 commits = ["3321eaaa2c"]
+
+[[advisory]]
+id = "GHSA-7f97-6wqf-6hqp"
+status = "fixed"
+reason = "With Notes turned off for the whole instance, users could still read and edit notes through live collaboration. Live note editing and the Notes routes now refuse every request while Notes is turned off."
+commits = ["d1128d7e06", "f6dca41e47"]
+
+[[advisory]]
+id = "GHSA-7hr6-7j9h-rrpc"
+status = "fixed"
+reason = "A user denied the Channels feature could still post into channels through an automation saved earlier. A channel automation now runs only while its owner may use Channels."
+commits = ["e3c2b0e3f5"]
 
 [[advisory]]
 id = "GHSA-84m2-j8c5-mhm8"
@@ -127,6 +145,12 @@ reason = "A malicious DOCX preview could run scripts and steal the viewer’s se
 commits = ["df61061b81"]
 
 [[advisory]]
+id = "GHSA-g4p6-pq2v-7mpw"
+status = "fixed"
+reason = "A user denied the Notes feature could still create, read and change notes by asking the model in a chat marked as a note chat. Note tools are now offered only when Notes is enabled and permitted to the user."
+commits = ["0a9929e5e5"]
+
+[[advisory]]
 id = "GHSA-gfjp-5hc9-852r"
 status = "fixed"
 reason = "File-search pattern matching could block other requests. Searches now compile and match outside the event loop using a linear-time engine."
@@ -161,6 +185,12 @@ id = "GHSA-hm62-64q2-6gxw"
 status = "fixed"
 reason = "Explicit provider indexes could bypass the normal backend selection rules. Listing handlers now require an administrator for both query and path indexes; inference indexes remain checked independently of model-access bypass."
 commits = ["0d5906f540"]
+
+[[advisory]]
+id = "GHSA-jw8r-x6r2-38v3"
+status = "fixed"
+reason = "A user denied the Notes feature could still read and edit notes shared with them through live collaboration. Live note editing now checks the Notes permission on every action."
+commits = ["d1128d7e06"]
 
 [[advisory]]
 id = "GHSA-jx3w-3pqq-7f3w"
@@ -217,6 +247,12 @@ reason = "A user allowed to manage notification webhooks could stall the applica
 commits = ["7ea6e1749c"]
 
 [[advisory]]
+id = "GHSA-qvx5-rxp3-x99v"
+status = "fixed"
+reason = "A user whose access to a channel or note was removed kept receiving new messages and edits on a connection that was already open. Removing a grant, a channel member or a group member now takes that user’s open connections out of the channel or note."
+commits = ["d7cb11b600", "cb0737ed1d"]
+
+[[advisory]]
 id = "GHSA-vmv4-587g-282m"
 status = "fixed"
 reason = "Crafted links could submit prompts or create notes as the signed-in user. URL prompts now only fill the composer, and note creation, content loading and voice calls require confirmation."
@@ -227,6 +263,12 @@ id = "GHSA-vpq8-f445-hcq7"
 status = "fixed"
 reason = "An external website could request authenticated data through community stats messages. Messages and replies are now restricted to community origins, and chat IDs are encoded as a single URL segment."
 commits = ["8c063198ab"]
+
+[[advisory]]
+id = "GHSA-vv6c-whfg-7c7f"
+status = "fixed"
+reason = "A connection signed in as another account, or not signed in at all, could join a user’s channels and notes with that user’s token and kept receiving updates after the user’s access was removed. Joining now requires the connection to be signed in as that user, so removing access always reaches it."
+commits = ["d7cb11b600", "3c0c5e0b31"]
 
 [[advisory]]
 id = "GHSA-w8j8-jv6j-3m47"
@@ -251,3 +293,9 @@ id = "GHSA-wxx5-5j27-3rp8"
 status = "fixed"
 reason = "A user allowed to create models could break the model list for everyone with a deeply nested value in a model’s system prompt. Such values are now kept as plain text."
 commits = ["efe72e6b68"]
+
+[[advisory]]
+id = "GHSA-xq59-mj6h-rmgr"
+status = "fixed"
+reason = "An open feed of files being processed for a knowledge base kept delivering new file records after the reader’s access was removed. The feed now rechecks the account and its access on every poll and closes when either is gone."
+commits = ["536482034a"]
