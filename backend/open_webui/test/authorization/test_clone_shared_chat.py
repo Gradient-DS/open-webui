@@ -77,3 +77,30 @@ def test_the_owners_clone_of_their_own_shared_chat_keeps_its_threads(seeded):
 
     assert response.status_code == 200, response.text
     assert response.json()['chat']['history']['messages']['a1']['meta']['agent_v2'] == BOOKMARK
+
+
+@pytest.mark.parametrize('principal', ('outsider', 'reader'))
+def test_a_share_revoked_during_the_clone_is_refused(seeded, monkeypatch, principal):
+    """The share is there for the route's first lookup and gone for every later one."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from open_webui.models.chats import Chat
+    from open_webui.models.shared_chats import SharedChats, SharedChatsTable
+
+    share_id = seed_shared_chat(seeded)
+    lookups = []
+
+    async def revoked_after_the_first_lookup(self, share_id, db=None):
+        lookups.append(share_id)
+        return await found(self, share_id, db=db) if len(lookups) == 1 else None
+
+    found = SharedChatsTable.get_by_id
+    monkeypatch.setattr(type(SharedChats), 'get_by_id', revoked_after_the_first_lookup)
+
+    response = seeded.client.post(f'/api/v1/chats/{share_id}/clone/shared', headers=seeded.headers(principal))
+
+    assert response.status_code == 401, response.text
+    assert lookups
+    with Session(seeded.engine) as db:
+        assert list(db.scalars(select(Chat.id).where(Chat.user_id == principal))) == []
