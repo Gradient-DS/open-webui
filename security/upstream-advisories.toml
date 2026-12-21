@@ -1,0 +1,280 @@
+# Our decision on every upstream Open WebUI security advisory that affects this
+# branch's upstream version (package.json "version").
+#
+# soev-gitops platform-ops/previder-prod/owui-advisories/check.py reads this file
+# at the commit each tenant (and NEO) runs. An affecting advisory without an
+# entry here files an issue in the Linear ISMS Triage; `--report` turns the
+# reasons below into the statement we give clients. So write `reason` for a
+# client: what the risk was and what we did, in one or two plain sentences.
+#
+# status: fixed (commits = the fix on this branch), not_affected (reason says
+# why the code path does not exist here), or accepted (with review_by, a date;
+# past it the check files again). Remove entries once the upstream version is
+# past the advisory's range.
+#
+# This branch serves one deployment. Where a not_affected reason names a
+# feature that is switched off, it holds for that deployment's settings only:
+# review the entry before the feature is switched on or the branch is used
+# elsewhere. An advisory without an entry is open.
+
+[[advisory]]
+id = "GHSA-2724-6cpj-gf3v"
+status = "fixed"
+reason = "Deleting a knowledge base could remove an external connection that other knowledge bases still used. A connection is now kept until its last knowledge base is removed."
+commits = ["1f5488521b"]
+
+[[advisory]]
+id = "GHSA-2f54-p244-32q6"
+status = "not_affected"
+reason = "This flaw is in the built-in knowledge search tools. They are switched off in the deployment that runs this branch, where chats are answered by a separate agent service."
+
+[[advisory]]
+id = "GHSA-34r3-9m95-vq73"
+status = "not_affected"
+reason = "The address this flaw reaches exists only on Azure hosting. The deployment that runs this branch is not hosted on Azure, so nothing answers there."
+
+[[advisory]]
+id = "GHSA-3cg5-48j3-v4gv"
+status = "fixed"
+reason = "A collaborator with write access to a shared folder could delete it together with the owner’s chats. Only the owner or an administrator can now delete a folder."
+commits = ["c834d770bf"]
+
+[[advisory]]
+id = "GHSA-3cgp-3cqx-j8w2"
+status = "fixed"
+reason = "A chat whose messages referred to each other in a loop could hang the server when a message was deleted. The lookup now stops at a message it has already visited."
+commits = ["b9c9132845"]
+
+[[advisory]]
+id = "GHSA-3g9q-v48f-hh9w"
+status = "fixed"
+reason = "Requests without a sign-in could make the logout endpoint for identity providers fetch provider data again and again and stall the server. The endpoint now uses the cached provider data and keys."
+commits = ["98674e5899"]
+
+[[advisory]]
+id = "GHSA-3pf7-q2g3-wj28"
+status = "not_affected"
+reason = "This flaw places a chat in another user’s folder. Folders are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-3vf6-64vr-3g56"
+status = "fixed"
+reason = "A signed-in user could stop another user’s answer while it was being generated. Running tasks are now cancelled only after the caller is confirmed to be allowed to delete the chat."
+commits = ["9e80300e85"]
+
+[[advisory]]
+id = "GHSA-3vvh-g22g-jq6r"
+status = "not_affected"
+reason = "This flaw needs channels with a webhook. Channels are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-3xpf-xq7r-v8c5"
+status = "fixed"
+reason = "A file opened in the terminal file preview could run script with the viewer’s session. The preview no longer gets access to the application’s own origin unless the user switches that on."
+commits = ["c781c13d12"]
+
+[[advisory]]
+id = "GHSA-4v28-j6q3-5m4r"
+status = "not_affected"
+reason = "This flaw is in the browser-based web page loader. That loader is not used and web search is switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-5gpj-vj23-vhhv"
+status = "not_affected"
+reason = "This flaw needs a terminal server connection. None is configured in the deployment that runs this branch, and the terminal feature is switched off."
+
+[[advisory]]
+id = "GHSA-5w58-mwmh-vf2m"
+status = "not_affected"
+reason = "This flaw is in scheduled automations. Automations are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-5x7x-4c3c-qf5w"
+status = "not_affected"
+reason = "This flaw needs server-side fetches that follow redirects. Following redirects is switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-6g45-8g27-fh8q"
+status = "not_affected"
+reason = "This flaw needs a terminal server connection. None is configured in the deployment that runs this branch, and the terminal feature is switched off."
+
+[[advisory]]
+id = "GHSA-6xhv-rxhv-pwm4"
+status = "fixed"
+reason = "A request could name files of another user as model knowledge and have their content read. Knowledge named in a request is now limited to what the caller can access, and a request flag can no longer skip the agent route."
+commits = ["8c2d02bfd0", "85ac423b08"]
+
+[[advisory]]
+id = "GHSA-73cq-mcgh-379c"
+status = "not_affected"
+reason = "This flaw is in scheduled automations. Automations are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-8r35-5x5r-hv74"
+status = "not_affected"
+reason = "This flaw is in moving folders. Folders are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-8x5v-cpv7-8jjp"
+status = "fixed"
+reason = "Server-side web fetches could reach internal addresses written in a translated IPv6 form. The address check now unwraps these forms before deciding."
+commits = ["b2d58a825f"]
+
+[[advisory]]
+id = "GHSA-9cxp-636w-4997"
+status = "fixed"
+reason = "Cached file metadata could preserve knowledge-base access after a file was removed. File access now follows current associations rather than the cached collection name."
+commits = ["e67959133b"]
+
+[[advisory]]
+id = "GHSA-9wj4-mcm3-ppj6"
+status = "fixed"
+reason = "User-authored Markdown tool embeds could run scripts. Embed rendering now requires explicit caller permission and is off for shared views and channel messages."
+commits = ["c6d14f853d"]
+
+[[advisory]]
+id = "GHSA-fmqh-xp37-5hr8"
+status = "fixed"
+reason = "A channel member could overwrite another member’s message through the chat completion endpoint. The endpoint now applies the same author check as the message update route."
+commits = ["71723c4765"]
+
+[[advisory]]
+id = "GHSA-g423-grf7-98rv"
+status = "fixed"
+reason = "Users without the image generation permission could still generate images through a chat request. The request flag is now honoured only when image generation is enabled and the user holds the permission."
+commits = ["85ac423b08"]
+
+[[advisory]]
+id = "GHSA-gqfh-jxvw-74rp"
+status = "not_affected"
+reason = "This flaw needs a connection, tool server or terminal server that forwards the user’s sign-in. The deployment that runs this branch has no such connection and no tool or terminal servers."
+
+[[advisory]]
+id = "GHSA-h6x2-583h-x99r"
+status = "not_affected"
+reason = "The server-side fetches of user-supplied addresses on this branch already connect only to the address that was checked. The one remaining fetch, of a profile picture at sign-in, goes to the identity provider’s fixed address in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-hm62-64q2-6gxw"
+status = "not_affected"
+reason = "This flaw needs more than one model provider connection. The deployment that runs this branch has a single connection, and the Ollama interface is switched off."
+
+[[advisory]]
+id = "GHSA-jmc6-2wr8-h3wj"
+status = "fixed"
+reason = "A page opened in the terminal port preview could run script with the viewer’s session. The preview no longer gets access to the application’s own origin unless the user switches that on."
+commits = ["d02fac57fb"]
+
+[[advisory]]
+id = "GHSA-jqhh-cjmq-vmv6"
+status = "fixed"
+reason = "A chat whose message history referred to itself in a loop could hang the server. The history walk now stops at a message it has already visited."
+commits = ["f64a6304d4"]
+
+[[advisory]]
+id = "GHSA-jx3w-3pqq-7f3w"
+status = "fixed"
+reason = "A directory id from another knowledge base could reveal that knowledge base’s folder structure. Directory ids are now accepted only when they belong to the knowledge base in the request."
+commits = ["4477ee32a8"]
+
+[[advisory]]
+id = "GHSA-jxc9-xmc4-gr23"
+status = "fixed"
+reason = "Sync cleanup could remove files and directories that belonged to another knowledge base. Cleanup now skips anything outside the knowledge base it runs for."
+commits = ["3b890f0ffb"]
+
+[[advisory]]
+id = "GHSA-mj5r-jf49-m3w7"
+status = "fixed"
+reason = "Any member with write access to a standard channel could edit or delete other members’ messages. Editing and deleting now require being the author or an administrator."
+commits = ["79d71c18c3"]
+
+[[advisory]]
+id = "GHSA-p78m-89r6-pgf7"
+status = "fixed"
+reason = "Session cookies were sent to tool servers that were set up for a different sign-in method. Cookies are now sent only to a connection that is configured for them."
+commits = ["16aa847479"]
+
+[[advisory]]
+id = "GHSA-pcvc-8vrv-8q6w"
+status = "not_affected"
+reason = "This flaw is in the built-in knowledge search tool. Built-in tools are switched off in the deployment that runs this branch, where chats are answered by a separate agent service."
+
+[[advisory]]
+id = "GHSA-pwxh-7358-jq2x"
+status = "fixed"
+reason = "A formula that failed to render was shown without escaping and could run script in the reader’s browser. The fallback text is now escaped."
+commits = ["d60912a7be"]
+
+[[advisory]]
+id = "GHSA-q46m-r89w-j74p"
+status = "not_affected"
+reason = "This flaw needs a terminal server connection. None is configured in the deployment that runs this branch, and the terminal feature is switched off."
+
+[[advisory]]
+id = "GHSA-qpqv-xwg8-cqpj"
+status = "fixed"
+reason = "A citation in a shared chat could carry a script link that ran in the viewer’s session. Citation embeds now open only http and https addresses."
+commits = ["1d3a088a16"]
+
+[[advisory]]
+id = "GHSA-rffm-9q57-q649"
+status = "fixed"
+reason = "A chart in a message could make the reader’s browser load data from addresses chosen by the author. Chart rendering no longer loads external resources."
+commits = ["e3c0930f10"]
+
+[[advisory]]
+id = "GHSA-rq84-p6rr-vf89"
+status = "not_affected"
+reason = "This flaw is in the exchange of identity provider tokens for a session. Token exchange is switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-v39v-59xw-j98g"
+status = "fixed"
+reason = "A calendar event with an invalid alert value could stop alerts for all users. An invalid value is now treated as no alert."
+commits = ["8da4cdb077"]
+
+[[advisory]]
+id = "GHSA-vmv4-587g-282m"
+status = "fixed"
+reason = "A crafted link could create notes or send a prompt in the account of a signed-in user who opened it. Links now only fill in the text, and loading a page or creating a note asks the user first."
+commits = ["84207937ab"]
+
+[[advisory]]
+id = "GHSA-vpq8-f445-hcq7"
+status = "fixed"
+reason = "Any website could ask the community statistics window for a signed-in user’s session token. The window now answers only the community site."
+commits = ["97785278f6"]
+
+[[advisory]]
+id = "GHSA-w2rx-84hp-gg95"
+status = "not_affected"
+reason = "This flaw is in the browser-based web page loader. That loader is not used and web search is switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-w8j8-jv6j-3m47"
+status = "fixed"
+reason = "A compressed remote image in a chat message could exhaust server memory. Remote images are now read up to the file size limit, and compressed responses are refused."
+commits = ["a8f96a11cd"]
+
+[[advisory]]
+id = "GHSA-wf9m-46cp-c6h6"
+status = "fixed"
+reason = "A link in a chat message could carry script that ran in the viewer’s session. Links from messages, citations and search results are now rendered only for http, https, mailto and tel addresses."
+commits = ["0a4f924490"]
+
+[[advisory]]
+id = "GHSA-wjwr-xfp9-r66p"
+status = "not_affected"
+reason = "This flaw needs roles that are taken over from the identity provider. Role management by the identity provider is switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-wpmr-8h3q-fwj7"
+status = "fixed"
+reason = "On SQLite, wildcard characters in an identity provider’s user id could match another user’s account at sign-in. The lookup now compares the id exactly."
+commits = ["394d2ed6ff"]
+
+[[advisory]]
+id = "GHSA-wvm9-9g5j-623f"
+status = "not_affected"
+reason = "This flaw needs token exchange together with role management by the identity provider. Both are switched off in the deployment that runs this branch."
