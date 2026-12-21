@@ -19,6 +19,12 @@ reason = "Read-only tool recipients could export source code that might contain 
 commits = ["5b72e55d14"]
 
 [[advisory]]
+id = "GHSA-2r6p-wf9r-6px4"
+status = "fixed"
+reason = "A signed-in user could stall the application for everyone by saving a calendar event that repeats very often. Repeating events are now worked out in a separate process with a two-second limit, and an event that takes longer is shown on its original date only."
+commits = ["4080e2f6b3"]
+
+[[advisory]]
 id = "GHSA-2rr4-q6pg-m5g3"
 status = "fixed"
 reason = "Token exchange could retain access after provider roles were revoked. It now checks roles from the validated provider token and refuses exchanges without the required role claims."
@@ -49,6 +55,12 @@ reason = "An open terminal could remain usable after access was revoked. Termina
 commits = ["de4e619fb4"]
 
 [[advisory]]
+id = "GHSA-8j6j-g4r7-c5hg"
+status = "fixed"
+reason = "A signed-in user could exhaust server memory by having the application fetch a small compressed page that unpacks to a very large one. Fetches of web pages, documents, remote images and profile pictures now ask for an uncompressed answer and refuse one that arrives compressed anyway."
+commits = ["d5ae5fa6e2"]
+
+[[advisory]]
 id = "GHSA-9cxp-636w-4997"
 status = "fixed"
 reason = "Cached file metadata could preserve knowledge-base access after a file was removed. File access now follows current associations rather than the cached collection name."
@@ -59,6 +71,12 @@ id = "GHSA-9wj4-mcm3-ppj6"
 status = "fixed"
 reason = "User-authored Markdown tool embeds could run scripts. Embed rendering now requires explicit caller permission, propagated through every renderer and disabled for shared views and channel messages."
 commits = ["c6619ebbe3"]
+
+[[advisory]]
+id = "GHSA-cqhx-jx4r-qwmj"
+status = "fixed"
+reason = "A chat search with very many words could keep the application from answering anyone while it built result previews. Search now uses at most twelve words, reads each message once for the preview, and builds previews outside the main request loop."
+commits = ["23664ea997"]
 
 [[advisory]]
 id = "GHSA-f9xp-mfmq-x6cg"
@@ -85,6 +103,12 @@ reason = "Nested search repetitions could exhaust memory during pattern compilat
 commits = ["ef93509c01"]
 
 [[advisory]]
+id = "GHSA-h9jx-3mpr-8rpf"
+status = "fixed"
+reason = "A specially shaped chat message could make the cleanup that runs after each answer take many seconds and stall the application. The cleanup patterns now run in time proportional to the length of the message."
+commits = ["2df024ab8e"]
+
+[[advisory]]
 id = "GHSA-hm62-64q2-6gxw"
 status = "fixed"
 reason = "Explicit provider indexes could bypass the normal backend selection rules. Listing handlers now require an administrator for both query and path indexes; inference indexes remain checked independently of model-access bypass."
@@ -97,16 +121,34 @@ reason = "An unrelated directory ID could expose another knowledge base’s stru
 commits = ["e7193bda2e"]
 
 [[advisory]]
+id = "GHSA-mqmp-w2jp-4c52"
+status = "fixed"
+reason = "A document archive uploaded under a legacy file name such as .xls skipped the check on its unpacked size and could exhaust server memory. The check now recognises archives by their content and applies to every upload."
+commits = ["b3006ce457"]
+
+[[advisory]]
 id = "GHSA-q46m-r89w-j74p"
 status = "fixed"
 reason = "Terminal users could reach administrator APIs using the connection’s shared key. The proxy now blocks administrator paths after URL normalization and refuses upstream redirects."
 commits = ["69b1ed3695"]
 
 [[advisory]]
+id = "GHSA-q9fw-h4r9-jxf3"
+status = "fixed"
+reason = "On the SQLite database, a search term with many wildcards could stall the application. The matching function now handles each part of the term once, so wildcards no longer add cost; deployments on PostgreSQL, including ours, never used this function."
+commits = ["b03da6ab2c"]
+
+[[advisory]]
 id = "GHSA-qpqv-xwg8-cqpj"
 status = "fixed"
 reason = "A shared citation could open a script URL in the viewer’s session. Citation embeds now allow only HTTP, HTTPS or protocol-relative URLs and otherwise open the safe citation dialog."
 commits = ["2e1fcdfd41"]
+
+[[advisory]]
+id = "GHSA-qr5w-jj54-4mm9"
+status = "fixed"
+reason = "A user allowed to manage notification webhooks could stall the application by saving an address whose name server never answers. The address check now runs in the background, so a slow lookup no longer holds up other requests."
+commits = ["7ea6e1749c"]
 
 [[advisory]]
 id = "GHSA-vmv4-587g-282m"
