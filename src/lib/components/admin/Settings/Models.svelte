@@ -638,6 +638,7 @@
 													? `${model?.ollama?.digest} **(${model?.ollama?.modified_at})**`
 													: model.id
 										)}
+										allowHTML={true}
 										className=" w-fit"
 										placement="top-start"
 									>

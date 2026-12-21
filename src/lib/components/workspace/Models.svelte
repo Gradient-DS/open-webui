@@ -806,6 +806,7 @@
 
 												<Tooltip
 													content={marked.parse(model?.meta?.description ?? model.id)}
+													allowHTML={true}
 													className=" w-fit text-left"
 													placement="top-start"
 												>

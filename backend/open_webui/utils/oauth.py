@@ -86,7 +86,7 @@ from open_webui.models.groups import GroupForm, GroupModel, Groups, GroupUpdateF
 from open_webui.models.invites import Invites
 from open_webui.models.oauth_sessions import OAuthSessions
 from open_webui.models.users import Users
-from open_webui.retrieval.web.utils import validate_url
+from open_webui.retrieval.web.utils import assert_identity_encoding, validate_url
 from open_webui.utils.auth import create_token, get_password_hash
 from open_webui.utils.groups import apply_default_group_assignment
 from open_webui.utils.misc import parse_duration
@@ -1643,20 +1643,19 @@ class OAuthManager:
         try:
             await asyncio.to_thread(validate_url, picture_url)
 
-            get_kwargs = {}
+            headers = {'Accept-Encoding': 'identity'}
             if access_token:
-                get_kwargs['headers'] = {
-                    'Authorization': f'Bearer {access_token}',
-                }
+                headers['Authorization'] = f'Bearer {access_token}'
             async with aiohttp.ClientSession(trust_env=True) as session:
                 # allow_redirects=False prevents redirect-based SSRF: validate_url() only vetted the initial URL (CVE-2026-45401 cohort).
                 async with session.get(
                     picture_url,
-                    **get_kwargs,
+                    headers=headers,
                     ssl=AIOHTTP_CLIENT_SESSION_SSL,
                     allow_redirects=AIOHTTP_CLIENT_ALLOW_REDIRECTS,
                 ) as resp:
                     if resp.ok:
+                        assert_identity_encoding(resp.headers.getall('Content-Encoding', ()))
                         upstream_mime = (resp.headers.get('Content-Type', '') or '').split(';', 1)[0].strip().lower()
                         picture = await resp.read()
                         base64_encoded_picture = base64.b64encode(picture).decode('utf-8')

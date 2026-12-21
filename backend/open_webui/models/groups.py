@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 import time
 import uuid
 from typing import Optional
@@ -224,6 +225,10 @@ class GroupTable:
                             stmt = stmt.filter(anyone_can_share)
                     else:
                         stmt = stmt.filter(and_(Group.data.isnot(None), json_share_lower == 'false'))
+                        if member_id:
+                            stmt = stmt.filter(
+                                Group.id.in_(select(GroupMember.group_id).where(GroupMember.user_id == member_id))
+                            )
 
                 else:
                     # Only apply member_id filter when share filter is NOT present
@@ -653,4 +658,86 @@ class GroupTable:
             return False
 
 
-Groups = GroupTable()
+async def _reconnect(user_ids) -> None:
+    """Close the live connections of users who left a group, so they keep only what they may still read.
+
+    Group membership grants access to channels and notes; an open connection joined their rooms under the old
+    membership. Looked up in `sys.modules` because the socket server imports this module, and a process
+    without it (a migration job) holds no connections.
+    """
+    socket_main = sys.modules.get('open_webui.socket.main')
+    if not socket_main or not user_ids:
+        return
+    try:
+        await socket_main.reconnect_user_sessions(user_ids)
+    except Exception:
+        log.exception(f'Could not reconnect {len(set(user_ids))} user(s) after a group change')
+
+
+class LiveGroupTable(GroupTable):
+    """Group changes that take access away also close the live connections of the users who lost it."""
+
+    async def set_group_user_ids_by_id(
+        self, group_id: str, user_ids: list[str], db: Optional[AsyncSession] = None
+    ) -> None:
+        current = set(await self.get_group_user_ids_by_id(group_id, db=db))
+        result = await super().set_group_user_ids_by_id(group_id, user_ids, db=db)
+        await _reconnect(current - set(user_ids))
+        return result
+
+    async def delete_group_by_id(self, id: str, db: Optional[AsyncSession] = None) -> bool:
+        members = await self.get_group_user_ids_by_id(id, db=db)
+        result = await super().delete_group_by_id(id, db=db)
+        if result:
+            await _reconnect(members)
+        return result
+
+    async def delete_all_groups(self, db: Optional[AsyncSession] = None) -> bool:
+        members = set()
+        for group in await self.get_all_groups(db=db):
+            members.update(await self.get_group_user_ids_by_id(group.id, db=db))
+        result = await super().delete_all_groups(db=db)
+        if result:
+            await _reconnect(members)
+        return result
+
+    async def remove_user_from_all_groups(self, user_id: str, db: Optional[AsyncSession] = None) -> bool:
+        groups = await self.get_groups_by_member_id(user_id, db=db)
+        result = await super().remove_user_from_all_groups(user_id, db=db)
+        if result and groups:
+            await _reconnect({user_id})
+        return result
+
+    async def sync_groups_by_group_names(
+        self, user_id: str, group_names: list[str], db: Optional[AsyncSession] = None
+    ) -> bool:
+        current = await self.get_groups_by_member_id(user_id, db=db)
+        result = await super().sync_groups_by_group_names(user_id, group_names, db=db)
+        if result and any(group.name not in group_names for group in current):
+            await _reconnect({user_id})
+        return result
+
+    async def remove_users_from_group(
+        self,
+        id: str,
+        user_ids: Optional[list[str]] = None,
+        db: Optional[AsyncSession] = None,
+    ) -> Optional[GroupModel]:
+        removed = set(user_ids or []) & set(await self.get_group_user_ids_by_id(id, db=db))
+        result = await super().remove_users_from_group(id, user_ids, db=db)
+        if result is not None:
+            await _reconnect(removed)
+        return result
+
+    async def delete_groups_by_user_id(self, user_id: str, db: Optional[AsyncSession] = None) -> bool:
+        members = set()
+        for group in await self.get_all_groups(db=db):
+            if group.user_id == user_id:
+                members.update(await self.get_group_user_ids_by_id(group.id, db=db))
+        result = await super().delete_groups_by_user_id(user_id, db=db)
+        if result:
+            await _reconnect(members)
+        return result
+
+
+Groups = LiveGroupTable()

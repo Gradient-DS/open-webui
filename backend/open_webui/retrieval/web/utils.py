@@ -102,6 +102,18 @@ def _is_global_addr(ip: str) -> bool:
     return all(ip.is_global for ip in embedded)
 
 
+def is_identity_encoding(content_encodings: Sequence[str]) -> bool:
+    """True when no content coding was applied, so the body costs what the sender transmitted."""
+    return all(content_encoding.lower() in ('', 'identity') for content_encoding in content_encodings)
+
+
+def assert_identity_encoding(content_encodings: Sequence[str]) -> None:
+    """Reject a compressed body, whose decoded size the sender would choose for us."""
+    if not is_identity_encoding(content_encodings):
+        log.warning('Blocked compressed response body: %s', ', '.join(content_encodings))
+        raise ValueError(ERROR_MESSAGES.COMPRESSED_RESPONSE)
+
+
 def validate_url(url: Union[str, Sequence[str]]):
     if isinstance(url, str):
         if isinstance(validators.url(url), validators.ValidationError):
@@ -220,6 +232,14 @@ class _SSRFSafeAdapter(HTTPAdapter):
             'http': _SafeHTTPPool,
             'https': _SafeHTTPSPool,
         }
+
+    def send(self, request, *args, **kwargs):
+        response = super().send(request, *args, **kwargs)
+        # [Gradient] Only where the caller asked for an uncompressed body: this adapter also serves
+        # callers that accept a compressed reply.
+        if (request.headers.get('Accept-Encoding') or '').strip().lower() == 'identity':
+            assert_identity_encoding(response.raw.headers.getlist('Content-Encoding'))
+        return response
 
 
 class _SSRFSafeResolver(aiohttp.resolver.DefaultResolver):
@@ -637,11 +657,14 @@ class SafePlaywrightURLLoader(PlaywrightURLLoader, RateLimitMixin, URLProcessing
             route.abort()
             return
 
+        # Ask for an uncompressed page, and pass on none that arrives compressed anyway.
+        headers = {**req.headers, 'accept-encoding': 'identity'}
+
         if AIOHTTP_CLIENT_ALLOW_REDIRECTS:
-            resp = route.fetch()
+            resp = route.fetch(headers=headers)
         else:
             try:
-                resp = route.fetch(max_redirects=0)
+                resp = route.fetch(headers=headers, max_redirects=0)
             except TypeError:
                 route.abort()
                 return
@@ -649,6 +672,10 @@ class SafePlaywrightURLLoader(PlaywrightURLLoader, RateLimitMixin, URLProcessing
             if 300 <= resp.status < 400:
                 route.abort()
                 return
+
+        if not is_identity_encoding([resp.headers.get('content-encoding', '')]):
+            route.abort()
+            return
 
         route.fulfill(response=resp)
 
@@ -665,11 +692,14 @@ class SafePlaywrightURLLoader(PlaywrightURLLoader, RateLimitMixin, URLProcessing
             await route.abort()
             return
 
+        # Ask for an uncompressed page, and pass on none that arrives compressed anyway.
+        headers = {**req.headers, 'accept-encoding': 'identity'}
+
         if AIOHTTP_CLIENT_ALLOW_REDIRECTS:
-            resp = await route.fetch()
+            resp = await route.fetch(headers=headers)
         else:
             try:
-                resp = await route.fetch(max_redirects=0)
+                resp = await route.fetch(headers=headers, max_redirects=0)
             except TypeError:
                 await route.abort()
                 return
@@ -677,6 +707,10 @@ class SafePlaywrightURLLoader(PlaywrightURLLoader, RateLimitMixin, URLProcessing
             if 300 <= resp.status < 400:
                 await route.abort()
                 return
+
+        if not is_identity_encoding([resp.headers.get('content-encoding', '')]):
+            await route.abort()
+            return
 
         await route.fulfill(response=resp)
 
@@ -761,6 +795,9 @@ class SafeWebBaseLoader(WebBaseLoader):
         if USER_AGENT:
             self.session.headers['User-Agent'] = USER_AGENT
 
+        # Ask for an uncompressed page on both paths; one that arrives compressed anyway is refused.
+        self.session.headers['Accept-Encoding'] = 'identity'
+
         # Prevent redirect-based SSRF on the synchronous _scrape() path.
         # validate_url() is called once on the originally-submitted URL, but the
         # parent WebBaseLoader's _scrape() invokes self.session.get(url, **self.requests_kwargs)
@@ -796,6 +833,7 @@ class SafeWebBaseLoader(WebBaseLoader):
                     ) as response:
                         if self.raise_for_status:
                             response.raise_for_status()
+                        assert_identity_encoding(response.headers.getall('Content-Encoding', ()))
                         return await response.text()
                 except aiohttp.ClientConnectionError as e:
                     if i == retries - 1:

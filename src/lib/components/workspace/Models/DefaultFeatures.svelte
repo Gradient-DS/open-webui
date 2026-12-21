@@ -53,7 +53,7 @@
 				/>
 
 				<div class=" py-0.5 text-sm capitalize">
-					<Tooltip content={marked.parse(featureLabels[feature].description)}>
+					<Tooltip content={marked.parse(featureLabels[feature].description)} allowHTML={true}>
 						{$i18n.t(featureLabels[feature].label)}
 					</Tooltip>
 				</div>

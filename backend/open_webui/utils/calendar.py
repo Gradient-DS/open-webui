@@ -1,17 +1,33 @@
 """
 Calendar utilities.
 
-RRULE expansion reusing the automation infra.
+RRULE expansion. Kept free of application and database imports: the expansion runs in a worker process.
 """
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from open_webui.utils.automations import _parse_rule
+from anyio import fail_after, to_process
 
 log = logging.getLogger(__name__)
+RRULE_TIMEOUT_SECONDS = 2
+
+
+class RecurrenceEvaluationTimeout(ValueError):
+    """The evaluation budget expired; the rule may still have occurrences."""
+
+
+async def evaluate_recurrence(func: Callable, *args):
+    """Run *func* in a worker process, raising RecurrenceEvaluationTimeout past the time limit."""
+    # A result-count or date limit cannot bound work before the first match.
+    try:
+        with fail_after(RRULE_TIMEOUT_SECONDS):
+            return await to_process.run_sync(func, *args, cancellable=True)
+    except TimeoutError as e:
+        raise RecurrenceEvaluationTimeout('Recurrence took too long to evaluate; simplify its rule.') from e
 
 
 def expand_recurring_event(

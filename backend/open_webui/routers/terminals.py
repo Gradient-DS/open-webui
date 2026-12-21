@@ -27,6 +27,8 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 
+POLICY_ROUTE_PREFIX = 'p'
+
 STREAMING_CONTENT_TYPES = ('application/octet-stream', 'image/', 'application/pdf')
 STRIPPED_RESPONSE_HEADERS = frozenset(('transfer-encoding', 'connection', 'content-encoding', 'content-length'))
 
@@ -114,6 +116,10 @@ async def proxy_terminal(
     policy_id = connection.get('policy_id')
     if policy_id:
         target_url = f'{base_url}/p/{policy_id}/{safe_path}'
+    elif safe_path == POLICY_ROUTE_PREFIX or safe_path.startswith(f'{POLICY_ROUTE_PREFIX}/'):
+        # The orchestrator picks the policy from a leading /p/<policy> segment and does not check who may
+        # use it. Only the connection's own policy_id may name one, never the caller.
+        return JSONResponse({'error': 'Path not allowed'}, status_code=403)
 
     if request.query_params:
         target_url += f'?{request.query_params}'

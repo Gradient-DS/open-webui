@@ -235,7 +235,14 @@ def _get_content_from_url_sync(request, url: str, loader_config):
         session = requests.Session()
         session.mount('http://', _SSRFSafeAdapter())
         session.mount('https://', _SSRFSafeAdapter())
-        response = session.get(url, stream=True, timeout=30, allow_redirects=AIOHTTP_CLIENT_ALLOW_REDIRECTS)
+        # Asking for an uncompressed body makes the adapter refuse one that arrives compressed anyway.
+        response = session.get(
+            url,
+            stream=True,
+            timeout=30,
+            allow_redirects=AIOHTTP_CLIENT_ALLOW_REDIRECTS,
+            headers={'Accept-Encoding': 'identity'},
+        )
         response.raise_for_status()
         content_type = response.headers.get('Content-Type', '')
     except Exception:

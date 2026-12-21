@@ -29,9 +29,33 @@ status = "not_affected"
 reason = "This flaw is in the built-in knowledge search tools. They are switched off in the deployment that runs this branch, where chats are answered by a separate agent service."
 
 [[advisory]]
+id = "GHSA-2f84-pc75-783h"
+status = "fixed"
+reason = "A user of a terminal connection without a policy could run commands in any policy on the same orchestrator by naming it in the request path. Such connections now refuse paths that name a policy."
+commits = ["949f2178ff"]
+
+[[advisory]]
+id = "GHSA-2r6p-wf9r-6px4"
+status = "fixed"
+reason = "A signed-in user could stall the application for everyone by saving a calendar event that repeats very often. Repeating events are now worked out in a separate process with a two-second limit, and an event that takes longer is shown on its original date only."
+commits = ["0ef5c30fc6"]
+
+[[advisory]]
+id = "GHSA-2vmf-h3vc-w64c"
+status = "fixed"
+reason = "Checking a personal tool server set to “No authentication” still sent the user’s session token to that server. The check now sends the typed key for Bearer, the session token only for Session and nothing otherwise."
+commits = ["8a14735ba9"]
+
+[[advisory]]
 id = "GHSA-34r3-9m95-vq73"
 status = "not_affected"
 reason = "The address this flaw reaches exists only on Azure hosting. The deployment that runs this branch is not hosted on Azure, so nothing answers there."
+
+[[advisory]]
+id = "GHSA-35jx-m99x-j9ww"
+status = "fixed"
+reason = "Anyone who knew a chat’s id could stop its reply through the collaborative editing connection. Collaborative editing now only opens notes the user may access, so a chat id never gets a room or reaches a chat’s tasks."
+commits = ["a4944a40fd"]
 
 [[advisory]]
 id = "GHSA-3cg5-48j3-v4gv"
@@ -55,6 +79,12 @@ commits = ["98674e5899"]
 id = "GHSA-3pf7-q2g3-wj28"
 status = "not_affected"
 reason = "This flaw places a chat in another user’s folder. Folders are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-3r7g-q6cg-q2vx"
+status = "fixed"
+reason = "Users who could only read a tool received its source code, which can hold keys and internal addresses, when opening the tool or listing tools. The source is now left out of the tool lists and given only to users who may edit the tool."
+commits = ["37e984c0b9", "5454998c9a"]
 
 [[advisory]]
 id = "GHSA-3vf6-64vr-3g56"
@@ -84,6 +114,12 @@ status = "not_affected"
 reason = "This flaw needs a terminal server connection. None is configured in the deployment that runs this branch, and the terminal feature is switched off."
 
 [[advisory]]
+id = "GHSA-5j82-qcv2-26x8"
+status = "fixed"
+reason = "Users denied the Channels feature kept receiving new channel messages on a new live connection. Live connections now check the administrator’s current Channels settings before subscribing a user to channels."
+commits = ["c951528d95"]
+
+[[advisory]]
 id = "GHSA-5w58-mwmh-vf2m"
 status = "not_affected"
 reason = "This flaw is in scheduled automations. Automations are switched off in the deployment that runs this branch."
@@ -92,6 +128,12 @@ reason = "This flaw is in scheduled automations. Automations are switched off in
 id = "GHSA-5x7x-4c3c-qf5w"
 status = "not_affected"
 reason = "This flaw needs server-side fetches that follow redirects. Following redirects is switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-67rj-44q7-wxp2"
+status = "fixed"
+reason = "A crafted chat link or shared prompt could run script in a signed-in user’s session through a prompt input variable. The form that asks for variable values now copies only a fixed list of plain input attributes and drops everything else."
+commits = ["ad5612c44c"]
 
 [[advisory]]
 id = "GHSA-6g45-8g27-fh8q"
@@ -108,6 +150,30 @@ commits = ["8c2d02bfd0", "85ac423b08"]
 id = "GHSA-73cq-mcgh-379c"
 status = "not_affected"
 reason = "This flaw is in scheduled automations. Automations are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-79v5-rfcw-rq43"
+status = "fixed"
+reason = "A member removed from a group channel could become a member again through a message sent at the moment of removal or through a channel webhook they had created. Posting a message no longer adds its author to a group or direct message channel."
+commits = ["92d23b6f35"]
+
+[[advisory]]
+id = "GHSA-7f97-6wqf-6hqp"
+status = "fixed"
+reason = "With Notes turned off for the whole instance, users could still read and edit notes through live collaboration. Live note editing and the Notes routes now refuse every request while Notes is turned off."
+commits = ["8239253d4a"]
+
+[[advisory]]
+id = "GHSA-8j6j-g4r7-c5hg"
+status = "fixed"
+reason = "A signed-in user could exhaust server memory by having the application fetch a small compressed page that unpacks to a very large one. Fetches of web pages, documents, remote images and profile pictures now ask for an uncompressed answer and refuse one that arrives compressed anyway."
+commits = ["34372b84b6"]
+
+[[advisory]]
+id = "GHSA-8pg6-28mw-q5h7"
+status = "fixed"
+reason = "Someone who lost write access to a shared calendar could still change, cancel and delete the events they had created there through the chat’s calendar tools. The tools now check the caller’s current access to the calendar on every call."
+commits = ["550fd4b449"]
 
 [[advisory]]
 id = "GHSA-8r35-5x5r-hv74"
@@ -155,6 +221,18 @@ status = "not_affected"
 reason = "The server-side fetches of user-supplied addresses on this branch already connect only to the address that was checked. The one remaining fetch, of a profile picture at sign-in, goes to the identity provider’s fixed address in the deployment that runs this branch."
 
 [[advisory]]
+id = "GHSA-h8qr-3g95-54jv"
+status = "fixed"
+reason = "A signed-in user without access to a shared chat could keep a copy of it if the copy request coincided with the owner withdrawing the share. Access is now checked before the shared chat is loaded, and a withdrawn share is refused."
+commits = ["563577e927"]
+
+[[advisory]]
+id = "GHSA-h9jx-3mpr-8rpf"
+status = "fixed"
+reason = "A specially shaped chat message could make the cleanup that runs after each answer take many seconds and stall the application. The cleanup patterns now run in time proportional to the length of the message."
+commits = ["c2f5f7146d"]
+
+[[advisory]]
 id = "GHSA-hm62-64q2-6gxw"
 status = "not_affected"
 reason = "This flaw needs more than one model provider connection. The deployment that runs this branch has a single connection, and the Ollama interface is switched off."
@@ -170,6 +248,12 @@ id = "GHSA-jqhh-cjmq-vmv6"
 status = "fixed"
 reason = "A chat whose message history referred to itself in a loop could hang the server. The history walk now stops at a message it has already visited."
 commits = ["f64a6304d4"]
+
+[[advisory]]
+id = "GHSA-jw8r-x6r2-38v3"
+status = "fixed"
+reason = "A user denied the Notes feature could still read and edit notes shared with them through live collaboration. Live note editing now checks the Notes permission on every action."
+commits = ["8239253d4a"]
 
 [[advisory]]
 id = "GHSA-jx3w-3pqq-7f3w"
@@ -190,6 +274,18 @@ reason = "Any member with write access to a standard channel could edit or delet
 commits = ["79d71c18c3"]
 
 [[advisory]]
+id = "GHSA-mr2p-7qj4-wg92"
+status = "fixed"
+reason = "A user could put markup into another user’s page through text shown in a hover tooltip, such as the title of a shared calendar event. Tooltips now show text as written, and the few that format their own content no longer accept styles or form controls."
+commits = ["49cdffa97a"]
+
+[[advisory]]
+id = "GHSA-p6h7-mqq8-q966"
+status = "fixed"
+reason = "Where automatic user provisioning (SCIM) is combined with sign-in through a trusted proxy header or LDAP, the former email address of a renamed user could sign in to that user’s account. These sign-ins now find the account by its current address. Sign-in through an identity provider such as Microsoft Entra never used this lookup."
+commits = ["85175fc790"]
+
+[[advisory]]
 id = "GHSA-p78m-89r6-pgf7"
 status = "fixed"
 reason = "Session cookies were sent to tool servers that were set up for a different sign-in method. Cookies are now sent only to a connection that is configured for them."
@@ -199,6 +295,12 @@ commits = ["16aa847479"]
 id = "GHSA-pcvc-8vrv-8q6w"
 status = "not_affected"
 reason = "This flaw is in the built-in knowledge search tool. Built-in tools are switched off in the deployment that runs this branch, where chats are answered by a separate agent service."
+
+[[advisory]]
+id = "GHSA-ph3r-m5hq-vj98"
+status = "fixed"
+reason = "Any signed-in user could list groups that are closed to sharing, with their permissions and settings, without being a member. That list now holds only the groups the caller belongs to."
+commits = ["106b9ff2b5"]
 
 [[advisory]]
 id = "GHSA-pwxh-7358-jq2x"
@@ -216,6 +318,12 @@ id = "GHSA-qpqv-xwg8-cqpj"
 status = "fixed"
 reason = "A citation in a shared chat could carry a script link that ran in the viewer’s session. Citation embeds now open only http and https addresses."
 commits = ["1d3a088a16"]
+
+[[advisory]]
+id = "GHSA-qvx5-rxp3-x99v"
+status = "fixed"
+reason = "A user whose access to a channel or note was removed kept receiving new messages and edits on a connection that was already open. Removing a grant, a channel member or a group member now takes that user’s open connections out of the channel or note."
+commits = ["218a8f623b"]
 
 [[advisory]]
 id = "GHSA-rffm-9q57-q649"
@@ -245,6 +353,12 @@ id = "GHSA-vpq8-f445-hcq7"
 status = "fixed"
 reason = "Any website could ask the community statistics window for a signed-in user’s session token. The window now answers only the community site."
 commits = ["97785278f6"]
+
+[[advisory]]
+id = "GHSA-vv6c-whfg-7c7f"
+status = "fixed"
+reason = "A connection signed in as another account, or not signed in at all, could join a user’s channels and notes with that user’s token and kept receiving updates after the user’s access was removed. Joining now requires the connection to be signed in as that user, so removing access always reaches it."
+commits = ["48b1bccde7"]
 
 [[advisory]]
 id = "GHSA-w2rx-84hp-gg95"
@@ -278,3 +392,9 @@ commits = ["394d2ed6ff"]
 id = "GHSA-wvm9-9g5j-623f"
 status = "not_affected"
 reason = "This flaw needs token exchange together with role management by the identity provider. Both are switched off in the deployment that runs this branch."
+
+[[advisory]]
+id = "GHSA-xq59-mj6h-rmgr"
+status = "fixed"
+reason = "An open feed of files being processed for a knowledge base kept delivering new file records after the reader’s access was removed. The feed now rechecks the account and its access on every poll and closes when either is gone."
+commits = ["4af4d3822a"]

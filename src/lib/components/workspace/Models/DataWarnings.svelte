@@ -94,7 +94,7 @@
 					}}
 				/>
 				<div class="py-0.5 text-sm">
-					<Tooltip content={marked.parse(warningLabels[key].description)}>
+					<Tooltip content={marked.parse(warningLabels[key].description)} allowHTML={true}>
 						{$i18n.t(warningLabels[key].label)}
 					</Tooltip>
 				</div>
