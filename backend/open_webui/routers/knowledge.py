@@ -51,7 +51,7 @@ from open_webui.utils.features import require_feature
 from open_webui.config import KNOWLEDGE_MAX_FILE_COUNT
 from open_webui.utils.access_control import filter_allowed_access_grants, has_permission
 from open_webui.utils.access_control.files import has_access_to_file
-from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.auth import get_admin_user, get_verified_user, get_verified_user_by_id
 from fastapi.concurrency import run_in_threadpool
 from open_webui.utils.json_codec import JSONCodec
 from pydantic import BaseModel
@@ -1401,16 +1401,19 @@ async def get_pending_knowledge_files(
             detail=ERROR_MESSAGES.NOT_FOUND,
         )
 
-    if not (
-        can_bypass_access_control(user)
-        or knowledge.user_id == user.id
-        or await AccessGrants.has_access(
-            user_id=user.id,
-            resource_type='knowledge',
-            resource_id=knowledge.id,
-            permission='read',
+    async def may_read(reader, knowledge) -> bool:
+        return (
+            can_bypass_access_control(reader)
+            or knowledge.user_id == reader.id
+            or await AccessGrants.has_access(
+                user_id=reader.id,
+                resource_type='knowledge',
+                resource_id=knowledge.id,
+                permission='read',
+            )
         )
-    ):
+
+    if not await may_read(user, knowledge):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
@@ -1428,6 +1431,12 @@ async def get_pending_knowledge_files(
             if len(pending) == 0:
                 break
             await asyncio.sleep(3)
+
+            # The account or its read access can be withdrawn while the stream is open.
+            reader = await get_verified_user_by_id(user.id)
+            current = await Knowledges.get_knowledge_by_id(id=knowledge_id)
+            if not reader or not current or not await may_read(reader, current):
+                break
 
     return StreamingResponse(
         event_stream(id),
