@@ -49,6 +49,24 @@ reason = "An open terminal could remain usable after access was revoked. Termina
 commits = ["de4e619fb4"]
 
 [[advisory]]
+id = "GHSA-79v5-rfcw-rq43"
+status = "fixed"
+reason = "A member removed from a group channel could become a member again through a message sent at the moment of removal or through a channel webhook they had created. Posting a message no longer adds its author to a group or direct message channel."
+commits = ["3321eaaa2c"]
+
+[[advisory]]
+id = "GHSA-84m2-j8c5-mhm8"
+status = "fixed"
+reason = "Someone with write access to another user’s folder could attach that user’s other private knowledge bases, files and notes to it and read them through a chat in the folder. What an editor attaches is now also checked against the editor; where sharing a folder shares its knowledge, only the folder’s owner could already add to it."
+commits = ["b4953f42ac"]
+
+[[advisory]]
+id = "GHSA-8pg6-28mw-q5h7"
+status = "fixed"
+reason = "Someone who lost write access to a shared calendar could still change, cancel and delete the events they had created there through the chat’s calendar tools. The tools now check the caller’s current access to the calendar on every call."
+commits = ["da73c56f94"]
+
+[[advisory]]
 id = "GHSA-9cxp-636w-4997"
 status = "fixed"
 reason = "Cached file metadata could preserve knowledge-base access after a file was removed. File access now follows current associations rather than the cached collection name."
@@ -85,6 +103,12 @@ reason = "Nested search repetitions could exhaust memory during pattern compilat
 commits = ["ef93509c01"]
 
 [[advisory]]
+id = "GHSA-h8qr-3g95-54jv"
+status = "fixed"
+reason = "A signed-in user without access to a shared chat could keep a copy of it if the copy request coincided with the owner withdrawing the share. Access is now checked before the shared chat is loaded, and a withdrawn share is refused."
+commits = ["896ebaacb6"]
+
+[[advisory]]
 id = "GHSA-hm62-64q2-6gxw"
 status = "fixed"
 reason = "Explicit provider indexes could bypass the normal backend selection rules. Listing handlers now require an administrator for both query and path indexes; inference indexes remain checked independently of model-access bypass."
@@ -95,6 +119,18 @@ id = "GHSA-jx3w-3pqq-7f3w"
 status = "fixed"
 reason = "An unrelated directory ID could expose another knowledge base’s structure. Directory filters, parents, uploads and breadcrumb walks are now scoped to the authorized knowledge base, including the fork’s platform adapter and path bridge."
 commits = ["e7193bda2e"]
+
+[[advisory]]
+id = "GHSA-p6h7-mqq8-q966"
+status = "fixed"
+reason = "Where automatic user provisioning (SCIM) is combined with sign-in through a trusted proxy header or LDAP, the former email address of a renamed user could sign in to that user’s account. These sign-ins now find the account by its current address. Sign-in through an identity provider such as Microsoft Entra never used this lookup."
+commits = ["1b77b5e422"]
+
+[[advisory]]
+id = "GHSA-ph3r-m5hq-vj98"
+status = "fixed"
+reason = "Any signed-in user could list groups that are closed to sharing, with their permissions and settings, without being a member. That list now holds only the groups the caller belongs to."
+commits = ["21441c1c5e"]
 
 [[advisory]]
 id = "GHSA-q46m-r89w-j74p"
