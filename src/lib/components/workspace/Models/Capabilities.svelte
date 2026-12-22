@@ -122,6 +122,7 @@
 						as="span"
 						className="block min-w-0"
 						content={marked.parse(capabilityLabels[capability].description)}
+						allowHTML={true}
 					>
 						<span class="block truncate">{$i18n.t(capabilityLabels[capability].label)}</span>
 					</Tooltip>

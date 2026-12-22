@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 ADMIN_API_PATHS = ('api/v1/policies', 'api/v1/status', 'api/v1/terminals')
+POLICY_ROUTE_PREFIX = 'p'
 STREAMING_CONTENT_TYPES = ('application/octet-stream', 'image/', 'application/pdf')
 STRIPPED_RESPONSE_HEADERS = frozenset(('transfer-encoding', 'connection', 'content-encoding', 'content-length'))
 
@@ -139,6 +140,14 @@ async def proxy_terminal(
     if any(
         target_path == f'{base_path}/{prefix}' or target_path.startswith(f'{base_path}/{prefix}/')
         for prefix in ADMIN_API_PATHS
+    ):
+        return JSONResponse({'error': 'Path not allowed'}, status_code=403)
+
+    # The orchestrator picks the policy from a leading /p/<policy> segment and does not check who may
+    # use it. Only the connection's own policy_id (already in base_url) may name one, never the caller.
+    if not str(connection.get('policy_id') or '').strip() and (
+        target_path == f'{base_path}/{POLICY_ROUTE_PREFIX}'
+        or target_path.startswith(f'{base_path}/{POLICY_ROUTE_PREFIX}/')
     ):
         return JSONResponse({'error': 'Path not allowed'}, status_code=403)
 

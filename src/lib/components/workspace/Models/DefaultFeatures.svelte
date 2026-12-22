@@ -79,6 +79,7 @@
 						as="span"
 						className="block min-w-0"
 						content={marked.parse(getFeatureLabel(feature).description)}
+						allowHTML={true}
 					>
 						<span class="block truncate">{$i18n.t(getFeatureLabel(feature).label)}</span>
 					</Tooltip>

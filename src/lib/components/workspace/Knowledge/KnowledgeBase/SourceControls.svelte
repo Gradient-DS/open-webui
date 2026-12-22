@@ -263,7 +263,11 @@
 			>
 		{/if}
 	</div>
-	<Tooltip content={details.join('<br>')} className="flex justify-end sm:min-w-[8.5rem]">
+	<Tooltip
+		content={details.join('<br>')}
+		allowHTML={true}
+		className="flex justify-end sm:min-w-[8.5rem]"
+	>
 		<button type="button" aria-label={details[0]}
 			><Badge type={badge.type} content={$i18n.t(badge.label)} /></button
 		>

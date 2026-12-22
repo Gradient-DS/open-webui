@@ -92,7 +92,7 @@
 					}}
 				/>
 				<div class="min-w-0 text-left text-xs text-gray-600 dark:text-gray-400">
-					<Tooltip content={marked.parse(warningLabels[key].description)}>
+					<Tooltip content={marked.parse(warningLabels[key].description)} allowHTML={true}>
 						{$i18n.t(warningLabels[key].label)}
 					</Tooltip>
 				</div>

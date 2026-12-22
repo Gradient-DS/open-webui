@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
 PRINCIPALS = ('admin', 'owner', 'reader', 'writer', 'outsider', 'other_group', 'public')
@@ -182,6 +182,28 @@ def seeded(template, application, monkeypatch, tmp_path):
         client.portal.call(drain_background_tasks)
     asyncio.run(async_engine.dispose())
     engine.dispose()
+
+
+def set_config(seeded, key, value):
+    """Store a setting an administrator edits, as the admin panel would."""
+    from open_webui.models.config import Config
+
+    with Session(seeded.engine) as db:
+        row = db.get(Config, key)
+        if row:
+            row.value = value
+        else:
+            db.add(Config(key=key, value=value))
+        db.commit()
+
+
+def deny_feature(seeded, feature):
+    """Turn a feature off in the default user permissions."""
+    from open_webui.models.config import Config
+
+    with Session(seeded.engine) as db:
+        permissions = db.get(Config, 'user.permissions').value
+    set_config(seeded, 'user.permissions', {**permissions, 'features': {**permissions['features'], feature: False}})
 
 
 async def drain_background_tasks():

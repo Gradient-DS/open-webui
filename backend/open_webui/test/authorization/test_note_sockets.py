@@ -8,6 +8,7 @@ from open_webui.socket import main as socket_main
 from open_webui.socket.utils import YdocManager
 from sqlalchemy import delete
 
+from .conftest import deny_feature, set_config
 from .test_matrix import GRANTS, seed_resource
 
 NOTE_ROOMS = ('note:target', 'doc_note:target')
@@ -144,3 +145,42 @@ def test_join_note_needs_the_sockets_own_session(seeded, sockets):
     impersonating = sockets.connect('outsider')
     seeded.run(socket_main.join_note, impersonating, {'note_id': 'target', 'auth': {'token': sockets.token('reader')}})
     assert 'note:target' not in socket_main.sio.rooms(impersonating)
+
+
+def refused_live(seeded, sockets, principal):
+    """Open the note on a new connection and report whether every live path stayed closed."""
+    sid = sockets.connect(principal)
+    seeded.run(socket_main.join_note, sid, {'note_id': 'target', 'auth': {'token': sockets.token(principal)}})
+    seeded.run(socket_main.ydoc_document_join, sid, {'document_id': 'note:target'})
+    return not any(room in socket_main.sio.rooms(sid) for room in NOTE_ROOMS)
+
+
+def test_live_editing_needs_the_notes_permission(seeded, sockets):
+    writer = sockets.open_note('writer')
+    deny_feature(seeded, 'notes')
+    assert refused_live(seeded, sockets, 'reader')
+
+    # A connection opened before the denial can no longer save or broadcast.
+    sockets.sent.clear()
+    update = {'document_id': 'note:target', 'update': [1], 'data': {'content': {'md': 'changed'}}}
+    seeded.run(socket_main.yjs_document_update, writer, update)
+    seeded.run(socket_main.document_save_handler, 'note:target', update['data'], {'id': 'writer', 'role': 'user'})
+    assert sockets.sent == []
+    socket_main.create_task.assert_not_awaited()
+    assert seeded.run(socket_main.Notes.get_note_by_id, 'target').data == {'content': {'md': 'original'}}
+
+
+def test_notes_turned_off_closes_live_editing_and_the_note_routes(seeded, sockets):
+    owner = sockets.open_note('owner')
+    set_config(seeded, 'notes.enable', False)
+    assert all(refused_live(seeded, sockets, principal) for principal in ('reader', 'writer'))
+
+    sockets.sent.clear()
+    update = {'document_id': 'note:target', 'update': [1], 'data': {'content': {'md': 'changed'}}}
+    seeded.run(socket_main.yjs_document_update, owner, update)
+    assert sockets.sent == []
+    socket_main.create_task.assert_not_awaited()
+
+    assert seeded.client.get('/api/v1/notes/target', headers=seeded.headers('owner')).status_code == 403
+    for principal in ('owner', 'admin'):
+        assert seeded.client.get('/api/v1/notes/', headers=seeded.headers(principal)).status_code == 403
