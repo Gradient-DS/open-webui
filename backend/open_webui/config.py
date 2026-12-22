@@ -3099,7 +3099,7 @@ EMAIL_GRAPH_CLIENT_ID = os.environ.get('EMAIL_GRAPH_CLIENT_ID', '')
 
 EMAIL_GRAPH_CLIENT_SECRET = os.environ.get('EMAIL_GRAPH_CLIENT_SECRET', '')
 
-EMAIL_FROM_ADDRESS = os.environ.get('EMAIL_FROM_ADDRESS', 'no-reply@soev.ai')
+EMAIL_FROM_ADDRESS = os.environ.get('EMAIL_FROM_ADDRESS', '')
 
 EMAIL_FROM_NAME = os.environ.get('EMAIL_FROM_NAME', 'Soev')
 

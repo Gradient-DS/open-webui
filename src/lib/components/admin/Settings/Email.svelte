@@ -105,7 +105,7 @@
 								class="w-full text-sm bg-transparent outline-hidden"
 								type="email"
 								bind:value={EMAIL_FROM_ADDRESS}
-								placeholder="no-reply@soev.ai"
+								placeholder="name@example.com"
 							/>
 						</div>
 

@@ -576,7 +576,7 @@ openWebui:
     emailGraphTenantId: ""       # Azure AD Tenant ID for email app
     emailGraphClientId: ""       # Azure AD App Client ID for email
     # emailGraphClientSecret is set via secrets
-    emailFromAddress: "no-reply@soev.ai"
+    emailFromAddress: ""         # An existing mailbox the email app may send from. Empty = no mail is sent
     emailFromName: "Soev"
     inviteExpiryHours: "168"     # 7 days
     emailInviteSubject: ""       # Custom email subject (empty = default)
