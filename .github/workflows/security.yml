@@ -63,10 +63,11 @@ jobs:
       contents: read
     with:
       python-paths: 'backend/'
-      # Both files are audited: the image built below installs
-      # requirements-slim.txt (USE_SLIM=true) while the CUDA/CPU images install
-      # requirements.txt, so auditing only one leaves the other unscanned.
-      python-requirements: 'backend/requirements.txt backend/requirements-slim.txt'
+      # The image is built from requirements-slim.txt (USE_SLIM=true), and the
+      # tests install that file plus requirements-test.txt. Upstream's full
+      # requirements.txt is not installed by any image or workflow of ours, so it
+      # is not audited; audit it again before anything starts installing it.
+      python-requirements: 'backend/requirements-slim.txt backend/requirements-test.txt'
       node-dirs: '.'
 
   # Pull requests only. A push to main/dev/test is scanned by

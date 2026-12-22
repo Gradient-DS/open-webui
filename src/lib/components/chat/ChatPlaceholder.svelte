@@ -61,6 +61,7 @@
 									sanitizeResponseContent(greetingDescription ?? '').replaceAll('\n', '<br>')
 								)
 							)}
+							allowHTML={true}
 							placement="right"
 						>
 							<img

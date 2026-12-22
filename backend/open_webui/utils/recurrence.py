@@ -1,6 +1,7 @@
 """Recurrence calculations isolated from application/DB imports for worker processes."""
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -94,13 +95,18 @@ def _next_occurrences(s: str, now: datetime, n: int) -> list[datetime]:
     return occurrences
 
 
-async def _get_next_occurrences(s: str, now: datetime, n: int) -> list[datetime]:
+async def evaluate_recurrence(func: Callable, *args):
+    """Run *func* in a worker process, raising RecurrenceEvaluationTimeout past the time limit."""
     # A result-count or date limit cannot bound work before the first match.
     try:
         with fail_after(RRULE_TIMEOUT_SECONDS):
-            return await to_process.run_sync(_next_occurrences, s, now, n, cancellable=True)
+            return await to_process.run_sync(func, *args, cancellable=True)
     except TimeoutError as e:
         raise RecurrenceEvaluationTimeout('Schedule took too long to evaluate; simplify its recurrence rule.') from e
+
+
+async def _get_next_occurrences(s: str, now: datetime, n: int) -> list[datetime]:
+    return await evaluate_recurrence(_next_occurrences, s, now, n)
 
 
 async def validate_rrule(s: str, tz: str = None) -> None:

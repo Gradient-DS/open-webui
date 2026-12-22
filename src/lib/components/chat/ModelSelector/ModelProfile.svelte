@@ -31,9 +31,14 @@
 <div class="flex items-center gap-1.5 shrink-0">
 	{#each PROFILE_AXES as axis}
 		{@const v = profile[axis.key]}
-		<div class="w-[42px] min-w-0 flex flex-col items-center justify-center {header ? 'gap-0.5' : ''}">
+		<div
+			class="w-[42px] min-w-0 flex flex-col items-center justify-center {header ? 'gap-0.5' : ''}"
+		>
 			{#if header}
-				<Tooltip content={`<b>${$i18n.t(axis.labelKey)}</b><br>${$i18n.t(axis.descKey)}`}>
+				<Tooltip
+					content={`<b>${$i18n.t(axis.labelKey)}</b><br>${$i18n.t(axis.descKey)}`}
+					allowHTML={true}
+				>
 					<svelte:component
 						this={ICONS[axis.key]}
 						className="size-3 text-gray-600 dark:text-gray-300"

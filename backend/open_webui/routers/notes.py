@@ -37,7 +37,17 @@ from open_webui.utils.access_control import can_bypass_access_control
 
 log = logging.getLogger(__name__)
 
-router = APIRouter()
+
+async def require_notes_enabled() -> None:
+    """Refuse every Notes route while an administrator has Notes turned off for the whole instance."""
+    if not await Config.get('notes.enable'):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=ERROR_MESSAGES.FEATURE_DISABLED('Notes'),
+        )
+
+
+router = APIRouter(dependencies=[Depends(require_notes_enabled)])
 
 
 def _truncate_note_data(data: Optional[dict], max_length: int = 1000) -> Optional[dict]:

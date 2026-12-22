@@ -37,9 +37,11 @@ from open_webui.models.users import (
     Users,
 )
 from open_webui.socket.main import (
+    channel_access_change,
     emit_to_users,
     enter_room_for_users,
     get_user_ids_from_room,
+    leave_room_for_users,
     sio,
 )
 from open_webui.utils.access_control import filter_allowed_access_grants, has_permission
@@ -694,6 +696,8 @@ async def remove_members_by_id(
 
     try:
         deleted = await Channels.remove_members_from_channel(channel.id, form_data.user_ids, db=db)
+        if channel.type in ['group', 'dm']:
+            await leave_room_for_users(f'channel:{channel.id}', form_data.user_ids)
 
         await publish_event(
             request,
@@ -739,7 +743,8 @@ async def update_channel_by_id(
     )
 
     try:
-        channel = await Channels.update_channel_by_id(id, form_data, db=db)
+        async with channel_access_change(channel, db=db):
+            channel = await Channels.update_channel_by_id(id, form_data, db=db)
         await publish_event(
             request,
             EVENTS.CHANNEL_UPDATED,
@@ -776,6 +781,7 @@ async def delete_channel_by_id(
 
     try:
         await Channels.delete_channel_by_id(id, db=db)
+        await sio.close_room(f'channel:{id}')
         await publish_event(
             request,
             EVENTS.CHANNEL_DELETED,
