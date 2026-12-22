@@ -324,3 +324,29 @@ exceptions:
       a running pod. Do not turn on ENABLE_ORJSON or tracing while this stands.
     approved_by: Lex Lubbers, 2026-12-14
     recheck: 2026-12-28
+
+  # =========================================================================
+  # pip-audit — pillow (ISMS-600)
+  #
+  # Published 2026-12-22; no fixed release exists yet.
+  # =========================================================================
+  - id: CVE-2026-137940
+    package: pillow
+    scanner: pip-audit
+    reason: >-
+      Not reachable in our use. ImageMath's integer divide and modulo
+      operators overflow on a crafted 32-bit image and stop the process with a
+      hardware exception. A crash, not memory corruption.
+    replacement_considered: >-
+      No fixed release exists; 13.0.0 is the newest and is affected. Pillow
+      cannot be dropped: document parsing, OCR and the two-factor QR code
+      depend on it.
+    usage_analysis: >-
+      Only code that applies ImageMath division or modulo to an untrusted
+      image is affected. Nothing under backend/ imports ImageMath. In the
+      installed dependencies the name appears only in a comment in qrcode;
+      no package calls it. Checked by searching the source tree and a local
+      install of backend/requirements.txt, not by tracing a running pod.
+      Upgrade as soon as a fixed Pillow release is published.
+    approved_by: Lex Lubbers, 2026-12-22
+    recheck: 2027-01-19
