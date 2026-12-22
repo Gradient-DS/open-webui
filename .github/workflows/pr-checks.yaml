@@ -161,7 +161,8 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: |
-            backend/requirements.txt
+            backend/requirements-slim.txt
+            backend/requirements-test.txt
             backend/requirements-security-ci.txt
             pyproject.toml
 
@@ -188,7 +189,7 @@ jobs:
           GIT_CONFIG_VALUE_0: '!gh auth git-credential'
         run: |
           uv venv
-          uv pip install -r backend/requirements.txt -r backend/requirements-security-ci.txt
+          uv pip install -r backend/requirements-slim.txt -r backend/requirements-test.txt -r backend/requirements-security-ci.txt
 
       # Start PostgreSQL only when testing; a job-level service also starts on
       # filtered and reused runs. Every integration test gets its own database.
