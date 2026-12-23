@@ -197,6 +197,8 @@ data:
   FEATURE_TERMINAL_SERVERS: {{ .Values.openWebui.config.featureTerminalServers | quote }}
   FEATURE_STRICT_DATA_SEPARATION: {{ .Values.openWebui.config.featureStrictDataSeparation | quote }}
   WHATS_NEW_MODELS: {{ .Values.openWebui.config.whatsNewModels | toJson | quote }}
+  WHATS_NEW_TOUR: {{ .Values.openWebui.config.whatsNewTour | quote }}
+  WHATS_NEW_RETIRED: {{ .Values.openWebui.config.whatsNewRetired | toJson | quote }}
 
   # Feedback Reporting (PersistentConfig: env seeds initial value; admin UI wins thereafter)
   ENABLE_FEEDBACK_REPORTING: {{ .Values.openWebui.config.enableFeedbackReporting | quote }}

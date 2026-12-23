@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
 	CURRENT_RELEASE,
 	RELEASES,
+	TOURS,
+	currentTour,
 	newModels,
+	retiredModels,
 	shouldShowWhatsNew,
 	whatsNewSlides,
 	type Release
@@ -134,5 +137,85 @@ describe('shouldShowWhatsNew', () => {
 
 	it('never shows to pending users', () => {
 		expect(shouldShowWhatsNew(undefined, { role: 'pending' }, release)).toBe(false);
+	});
+});
+
+const tour: Release = {
+	version: 'update-1',
+	slides: ['models', 'meetings', 'workspace', 'dictation'],
+	models: []
+};
+
+const tourSlides = (
+	features: Record<string, unknown>,
+	u: Parameters<typeof whatsNewSlides>[1]['user'],
+	retired: { name: string; replacedBy?: string }[] = []
+) => whatsNewSlides(tour, { features, user: u, models: [], retired });
+
+describe('update tours', () => {
+	it("shows the tenant's update tour instead of the release's", () => {
+		expect(currentTour({ whats_new_tour: TOURS[0].version })).toBe(TOURS[0]);
+	});
+
+	it("falls back to the release's tour when the tenant names none or an unknown one", () => {
+		expect(currentTour({})).toBe(CURRENT_RELEASE);
+		expect(currentTour({ whats_new_tour: 'no-such-tour' })).toBe(CURRENT_RELEASE);
+		expect(currentTour(undefined)).toBe(CURRENT_RELEASE);
+	});
+
+	it('gives every update tour an id no release uses', () => {
+		const releases = new Set(RELEASES.map((release) => release.version));
+		expect(TOURS.filter((t) => releases.has(t.version))).toEqual([]);
+	});
+
+	it('shows an update tour once, also to users who saw the release', () => {
+		expect(shouldShowWhatsNew(CURRENT_RELEASE.version, user(), tour)).toBe(true);
+		expect(shouldShowWhatsNew('update-1', user(), tour)).toBe(false);
+	});
+
+	it('shows meetings only when the tenant has them and the user may use them', () => {
+		expect(
+			tourSlides({ feature_meetings: true, feature_voice: false }, user({ meetings: true }))
+		).toEqual(['meetings']);
+		expect(tourSlides({ feature_meetings: true, feature_voice: false }, user())).toEqual([]);
+		expect(tourSlides({ feature_voice: false }, user({ meetings: true }))).toEqual([]);
+	});
+
+	it('shows the workspace only with the tenant switch, the tier flag and the permission', () => {
+		const on = { enable_workspace: true, feature_voice: false };
+		expect(tourSlides(on, user({ workspace: true }))).toEqual(['workspace']);
+		expect(tourSlides({ ...on, feature_workspace: false }, user({ workspace: true }))).toEqual([]);
+		expect(tourSlides(on, user())).toEqual([]);
+		expect(tourSlides(on, { role: 'admin' })).toEqual(['workspace']);
+	});
+
+	it('shows dictation unless voice is off or the user may not dictate', () => {
+		expect(tourSlides({}, user())).toEqual(['dictation']);
+		expect(tourSlides({ feature_voice: false }, user())).toEqual([]);
+		expect(tourSlides({}, { role: 'user', permissions: { chat: { stt: false } } })).toEqual([]);
+	});
+
+	it('shows the models slide for retired models alone', () => {
+		expect(tourSlides({ feature_voice: false }, user(), [{ name: 'vendor/old' }])).toEqual([
+			'models'
+		]);
+	});
+});
+
+describe('retiredModels', () => {
+	it("lists the tenant's retired models for this tour, with their replacement", () => {
+		const configured = {
+			'update-1': { 'vendor/old': 'vendor/new', 'vendor/gone': '' },
+			'9.9': { x: '' }
+		};
+		expect(retiredModels(tour, configured)).toEqual([
+			{ name: 'vendor/old', replacedBy: 'vendor/new' },
+			{ name: 'vendor/gone' }
+		]);
+	});
+
+	it('lists none without a configuration for this tour', () => {
+		expect(retiredModels(tour, undefined)).toEqual([]);
+		expect(retiredModels(tour, { '9.9': { x: '' } })).toEqual([]);
 	});
 });

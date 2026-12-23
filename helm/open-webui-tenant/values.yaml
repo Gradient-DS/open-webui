@@ -325,6 +325,12 @@ openWebui:
     # {"1.3": ["zai-org/glm-5.3", "zai-org/glm-5.3-flash"]}. A release left out uses the
     # app's own list of that release's new models; an empty list announces none.
     whatsNewModels: {}
+    # An update tour shown once instead of the release's, e.g. when a tenant is upgraded: an id from
+    # TOURS in src/lib/utils/whatsNew.ts ("2026-12"). Empty shows the release's tour.
+    whatsNewTour: ""
+    # Models the tour marks as gone, per release or tour id: {"2026-12": {"google/gemini-4-argon":
+    # "google/gemini-4-carbon", "google/gemini-3.8-flash": ""}}; the value is the replacement, empty = removed.
+    whatsNewRetired: {}
 
     # Feedback Reporting (product feedback — user-menu link + error reports).
     # Opt-in: off by default; a tenant enables it explicitly. PersistentConfig

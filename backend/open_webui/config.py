@@ -3033,6 +3033,14 @@ FEATURE_REFERENCE_CHATS = os.environ.get('FEATURE_REFERENCE_CHATS', 'True').lowe
 # A release left out falls back to the frontend's list for it; an empty list announces none.
 WHATS_NEW_MODELS = TypeAdapter(dict[str, list[str]]).validate_json(os.environ.get('WHATS_NEW_MODELS') or '{}')
 
+# [Gradient] An update tour the tenant shows once instead of the release's, e.g. when we upgrade it: an id
+# from the frontend's TOURS ("2026-12"). Empty or unknown shows the release's tour.
+WHATS_NEW_TOUR = os.environ.get('WHATS_NEW_TOUR', '').strip()
+
+# [Gradient] Models the tour marks as gone, per release or tour: {"2026-12": {"google/gemini-4-argon":
+# "google/gemini-4-carbon", "google/gemini-3.8-flash": ""}}. The value is the replacement; empty means removed.
+WHATS_NEW_RETIRED = TypeAdapter(dict[str, dict[str, str]]).validate_json(os.environ.get('WHATS_NEW_RETIRED') or '{}')
+
 FEATURE_INPUT_MENU = os.environ.get('FEATURE_INPUT_MENU', 'True').lower() == 'true'
 
 FEATURE_TEMPORARY_CHAT = os.environ.get('FEATURE_TEMPORARY_CHAT', 'True').lower() == 'true'
