@@ -84,6 +84,8 @@ from open_webui.config import (
     FEATURE_PROMPTS,
     FEATURE_REFERENCE_CHATS,
     WHATS_NEW_MODELS,
+    WHATS_NEW_RETIRED,
+    WHATS_NEW_TOUR,
     FEATURE_STRICT_DATA_SEPARATION,
     FEATURE_SYSTEM_PROMPT,
     FEATURE_TEMPORARY_CHAT,
@@ -2925,6 +2927,8 @@ async def get_app_config(request: Request):
                     'data_retention_ttl_days': config.get('admin.data_retention_ttl_days'),  # [Gradient]
                     'enable_welcome_message': config.get('ui.enable_welcome_message'),  # [Gradient]
                     'whats_new_models': WHATS_NEW_MODELS,  # [Gradient]
+                    'whats_new_tour': WHATS_NEW_TOUR,  # [Gradient]
+                    'whats_new_retired': WHATS_NEW_RETIRED,  # [Gradient]
                 }
                 if user is not None
                 else {}

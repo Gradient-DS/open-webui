@@ -58,7 +58,7 @@
 	import AcceptanceModal from '$lib/components/layout/Overlay/AcceptanceModal.svelte';
 	import TwoFactorRequired from '$lib/components/layout/Overlay/TwoFactorRequired.svelte';
 	import WhatsNew from '$lib/components/layout/Overlay/WhatsNew.svelte';
-	import { shouldShowWhatsNew } from '$lib/utils/whatsNew';
+	import { currentTour, shouldShowWhatsNew } from '$lib/utils/whatsNew';
 	import UpdateInfoToast from '$lib/components/layout/UpdateInfoToast.svelte';
 	import FeedbackModal from '$lib/components/feedback/FeedbackModal.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
@@ -485,7 +485,11 @@
 		});
 
 		await checkAcceptanceModal();
-		showWhatsNew = shouldShowWhatsNew($settings?.whatsNewSeen, $user);
+		showWhatsNew = shouldShowWhatsNew(
+			$settings?.whatsNewSeen,
+			$user,
+			currentTour($config?.features)
+		);
 
 		// Persist selectedTerminalId across page loads
 		selectedTerminalId.subscribe((value) => {
