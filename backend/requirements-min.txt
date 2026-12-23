@@ -9,7 +9,7 @@ itsdangerous==2.2.0
 
 python-socketio==5.16.2
 cryptography==50.0.0 # security: CVE-2026-69248/69249 (X.509 wildcard name-constraint escape, chain-building DoS) fixed in 49.0.0; CVE-2026-69247 (PKCS7 Bleichenbacher oracle) fixed in 50.0.0
-orjson==3.11.9
+meteorjson==3.13.0 # security: patched fork of orjson, which has no fixed release (PYSEC-2026-4403/4405/4406)
 bcrypt==5.0.0
 argon2-cffi==25.1.0
 PyJWT[crypto]==2.15.0 # security: CVE-2026-101917, CVE-2026-101918, CVE-2026-102265..102274 fixed by 2.15.0
