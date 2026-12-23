@@ -34,6 +34,7 @@ from open_webui.env import (
     OTEL_SERVICE_NAME,
 )
 from open_webui.models.users import User
+from open_webui.soev.asking_users import cached_counter
 from opentelemetry import metrics
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import (
     OTLPMetricExporter,
@@ -138,6 +139,11 @@ def _build_meter_provider(resource: Resource) -> MeterProvider:
         View(
             instrument_name='webui.users.active.today',
         ),
+        # [Gradient] Unique users per week and month, for the usage reports.
+        View(
+            instrument_name='webui.users.asked',
+            attribute_keys=['period'],
+        ),
     ]
 
     provider = MeterProvider(
@@ -220,6 +226,22 @@ def setup_metrics(app: FastAPI, resource: Resource, db_engine: Engine) -> None:
         description='Number of users active since midnight today',
         unit='users',
         callbacks=[observe_users_active_today],
+    )
+
+    # [Gradient] Unique users per week and month, for the usage reports.
+    asking_users = cached_counter(db_engine)
+
+    def observe_users_asked(
+        options: metrics.CallbackOptions,
+    ) -> Iterable[metrics.Observation]:
+        for period, value in asking_users().items():
+            yield metrics.Observation(value=value, attributes={'period': period})
+
+    meter.create_observable_gauge(
+        name='webui.users.asked',
+        description='Unique users who asked a question in the period',
+        unit='users',
+        callbacks=[observe_users_asked],
     )
 
     # Pure ASGI-3 middleware (not @app.middleware('http') / BaseHTTPMiddleware).
