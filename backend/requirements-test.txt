@@ -3,7 +3,7 @@
 # Installed on top of requirements-slim.txt, the file our image is built from, so
 # the tests run against the packages we ship. pytest itself is in the slim file.
 # Never installed into an image.
-pytest-asyncio>=1.0.0
+pytest-asyncio==1.3.0
 pytest-xdist==3.8.0
-fakeredis>=2.35.0
+fakeredis==2.41.0
 moto[s3]==5.2.3
