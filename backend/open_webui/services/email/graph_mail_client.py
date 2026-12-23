@@ -17,8 +17,11 @@ async def send_mail(
     attachments: list[dict] | None = None,
 ) -> bool:
     """Send email via Microsoft Graph API. Returns True on success."""
+    # First boot stores the then-empty default; fall back so an address set in the deployment later still counts.
+    from_address = await Config.get('email.from_address') or Config.default_value('email.from_address')
+    if not from_address:
+        raise ValueError('No sender address is set. Set it in the admin settings under Email.')
     token = await get_mail_access_token(app)
-    from_address = str(await Config.get('email.from_address'))
 
     message = {
         'subject': subject,
