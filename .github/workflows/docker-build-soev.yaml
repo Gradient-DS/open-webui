@@ -221,7 +221,7 @@ jobs:
   scan-image:
     if: startsWith(github.ref, 'refs/heads/')
     needs: [merge-slim-images]
-    uses: Gradient-DS/security-ci/.github/workflows/security-image.yml@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+    uses: Gradient-DS/ci-workflows/.github/workflows/security-image.yml@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
     secrets: inherit
     permissions:
       contents: read

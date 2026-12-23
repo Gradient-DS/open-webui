@@ -68,9 +68,9 @@ jobs:
       needs.changes.outputs.relevant == 'true'
       || github.event_name == 'schedule'
       || github.event_name == 'workflow_dispatch'
-    uses: Gradient-DS/security-ci/.github/workflows/runtime-security.yml@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
-    # The tooling repository is private, so the workflow needs the org App
-    # credentials to check itself out; without them it fails at that checkout.
+    uses: Gradient-DS/ci-workflows/.github/workflows/runtime-security.yml@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
+    # The image build installs test packages from the private security-ci, so the
+    # workflow needs the org App credentials to mint a token for it.
     secrets: inherit
     with:
       compose-file: 'docker-compose.ci.yaml'
@@ -121,19 +121,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - id: tooling-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v4.2.0
-        with:
-          app-id: ${{ secrets.SECURITY_CI_APP_ID }}
-          private-key: ${{ secrets.SECURITY_CI_APP_PRIVATE_KEY }}
-          owner: Gradient-DS
-          repositories: security-ci
-
       - uses: actions/checkout@v6
         with:
-          repository: Gradient-DS/security-ci
-          ref: ea8fc9cdf3c1e54c1ff8958bed1cfff2cc4221ed # v12
-          token: ${{ steps.tooling-token.outputs.token }}
+          repository: Gradient-DS/ci-workflows
+          ref: 6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
           path: .security-tooling
       - uses: actions/setup-python@v6
         with:
