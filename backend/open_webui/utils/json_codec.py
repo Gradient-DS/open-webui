@@ -17,7 +17,8 @@ from engineio import json as engineio_json
 from open_webui.env import ENABLE_ORJSON
 
 if ENABLE_ORJSON:
-    import orjson
+    # Patched fork of orjson, which has no release without the 2026-12 advisories.
+    import meteorjson as orjson
 
     # Module-level because CPython rebuilds these dicts on every call.
     FAST_PATH_KWARGS = ({'separators': (',', ':')}, {'ensure_ascii': False})
