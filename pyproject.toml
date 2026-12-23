@@ -78,7 +78,7 @@ dependencies = [
 
     "ftfy==6.3.1",
     "chardet==7.4.3",
-    "pypdf==6.21.4", # security: CVE-2026-119203..119209 fixed in 6.21.3/6.21.4; prior crafted-PDF fixes stay fixed
+    "pypdf==7.2.0", # security: CVE-2026-150312 fixed in 7.2.0; prior crafted-PDF fixes stay fixed
     "fpdf2==2.8.8", # security: CVE-2026-114609 / CVE-2026-114610 fixed in 2.8.8
     "pymdown-extensions==11.0.1", # security: CVE-2026-61632 fixed in 11.0 (prior CVE-2026-46338 snippets path traversal fix stays fixed)
     "docx2txt==0.9",
@@ -263,11 +263,6 @@ nltk = false
 # [project.dependencies]. Remove this exemption once 13.0.0 ages past the 14-day
 # window on 2026-10-30.
 pillow = false
-# Security-fix exemption (2026-10-31): pypdf 6.21.4 (published 2026-10-28) is
-# the first release fixing every advisory in CVE-2026-119203..119209 — see
-# the pin comment in [project.dependencies]. Remove this exemption once 6.21.4
-# ages past the 14-day window on 2026-11-11.
-pypdf = false
 # Security-fix exemption (2026-10-01): PyJWT 2.15.0 (published 2026-09-23) is
 # the first release fixing CVE-2026-101918; 2.14.0 fixes the earlier
 # CVE-2026-101917 / CVE-2026-102265..102274 batch. Remove this exemption once

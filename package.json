@@ -74,7 +74,8 @@
 			"katex": "$katex"
 		},
 		"parse5": "^8.1.1",
-		"postcss-selector-parser": "^7.1.6"
+		"postcss-selector-parser": "^7.1.6",
+		"domutils": "^4.1.0"
 	},
 	"dependencies": {
 		"@azure/msal-browser": "^4.5.0",

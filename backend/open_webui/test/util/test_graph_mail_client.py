@@ -75,3 +75,30 @@ async def test_send_mail_without_attachments_has_no_key(monkeypatch):
 
     await graph_mail_client.send_mail(_app(), 'to@x.nl', 'subj', '<p>body</p>')
     assert 'attachments' not in _FakeClient.last_json['message']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('deployment, sender', [('mail@x.nl', 'mail@x.nl'), ('', None)])
+async def test_empty_stored_sender_uses_the_deployment_or_refuses(monkeypatch, deployment, sender):
+    urls = []
+
+    class Client(_FakeClient):
+        async def post(self, url, headers=None, json=None):
+            urls.append(url)
+            return _Resp()
+
+    async def empty(key, default=None):
+        return ''
+
+    monkeypatch.setattr(graph_mail_client, 'get_mail_access_token', _fake_token)
+    monkeypatch.setattr(graph_mail_client.httpx, 'AsyncClient', Client)
+    monkeypatch.setattr(graph_mail_client.Config, 'get', staticmethod(empty))
+    monkeypatch.setitem(graph_mail_client.Config.DEFAULTS, 'email.from_address', deployment)
+
+    if sender:
+        await graph_mail_client.send_mail(_app(), 'to@x.nl', 'subj', '<p>body</p>')
+        assert urls == [f'{graph_mail_client.GRAPH_BASE_URL}/users/{sender}/sendMail']
+    else:
+        with pytest.raises(ValueError, match='No sender address'):
+            await graph_mail_client.send_mail(_app(), 'to@x.nl', 'subj', '<p>body</p>')
+        assert urls == []
