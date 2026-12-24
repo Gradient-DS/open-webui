@@ -9,9 +9,10 @@
 	import { config, models, settings, user } from '$lib/stores';
 	import { updateUserSettings } from '$lib/apis/users';
 	import {
-		CURRENT_RELEASE as release,
 		autoModeTools,
+		currentTour,
 		newModels,
+		retiredModels,
 		whatsNewSlides,
 		type WhatsNewSlide
 	} from '$lib/utils/whatsNew';
@@ -24,15 +25,21 @@
 	import ModelsScene from './WhatsNew/ModelsScene.svelte';
 	import OutlookScene from './WhatsNew/OutlookScene.svelte';
 	import OneDriveScene from './WhatsNew/OneDriveScene.svelte';
+	import MeetingsScene from './WhatsNew/MeetingsScene.svelte';
+	import WorkspaceScene from './WhatsNew/WorkspaceScene.svelte';
+	import DictationScene from './WhatsNew/DictationScene.svelte';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
 	let { show = $bindable(false) }: { show: boolean } = $props();
 
 	const auto = $derived(autoModeTools($config?.features, $user));
+	// The tenant's update tour (WHATS_NEW_TOUR) or the current release's.
+	const release = $derived(currentTour($config?.features));
 	const fresh = $derived(newModels(release, $models, $config?.features?.whats_new_models));
+	const retired = $derived(retiredModels(release, $config?.features?.whats_new_retired));
 	const slides = $derived(
-		whatsNewSlides(release, { features: $config?.features, user: $user, models: fresh })
+		whatsNewSlides(release, { features: $config?.features, user: $user, models: fresh, retired })
 	);
 
 	let index = $state(0);
@@ -63,10 +70,15 @@
 			title: 'See exactly where an answer comes from',
 			body: 'Click a source number and the PDF opens in the new side panel, on the right page, with the passage it used highlighted.'
 		},
-		models: {
-			title: 'New models',
-			body: 'Pick one in the model selector in the chatbox. Which models you see depends on what your organisation has arranged.'
-		},
+		models: retired.length
+			? {
+					title: 'Model changes',
+					body: 'New models are in the model selector in the chatbox. Models that were replaced or removed are no longer in the list: pick another one for new chats.'
+				}
+			: {
+					title: 'New models',
+					body: 'Pick one in the model selector in the chatbox. Which models you see depends on what your organisation has arranged.'
+				},
 		outlook: {
 			title: 'Search your Outlook mail live',
 			body: 'Ask about your own mail and soev.ai searches your mailbox right away, with your own Microsoft permissions. Turn it on under Mail search in the + menu.'
@@ -74,6 +86,18 @@
 		onedrive: {
 			title: 'Search your OneDrive live',
 			body: 'soev.ai finds, browses and reads documents in your own OneDrive, without a knowledge base. Turn it on under OneDrive search in the + menu.'
+		},
+		meetings: {
+			title: 'Record your meetings',
+			body: 'Record a meeting from Meetings in the sidebar. The transcript runs along live, with speakers by name, and afterwards you get a summary and the action points. Ask questions about what was discussed afterwards.'
+		},
+		workspace: {
+			title: 'Word, Excel and PowerPoint with the Workspace',
+			body: 'Open the + menu in the chatbox and switch Workspace on, under Attach tools. Then ask for a presentation, a workbook or a letter: soev.ai makes the real file, which you view right away and download.'
+		},
+		dictation: {
+			title: 'Dictation',
+			body: 'Click the microphone in the chatbox and speak your question. soev.ai turns your words into text, which you can still edit before you send it.'
 		}
 	});
 
@@ -91,7 +115,9 @@
 	// Esc and the backdrop close the Modal by flipping show; every way out counts as seen.
 	let opened = false;
 	$effect(() => {
-		if (show) opened = true;
+		// An update tour may have no slide for this user: nothing opens and it is not marked as seen.
+		if (show && slides.length === 0) show = false;
+		else if (show) opened = true;
 		else if (opened) {
 			opened = false;
 			markSeen();
@@ -130,11 +156,17 @@
 					{:else if slide === 'citations'}
 						<CitationScene />
 					{:else if slide === 'models'}
-						<ModelsScene models={fresh} />
+						<ModelsScene models={fresh} {retired} />
 					{:else if slide === 'outlook'}
 						<OutlookScene />
 					{:else if slide === 'onedrive'}
 						<OneDriveScene />
+					{:else if slide === 'meetings'}
+						<MeetingsScene />
+					{:else if slide === 'workspace'}
+						<WorkspaceScene />
+					{:else if slide === 'dictation'}
+						<DictationScene />
 					{/if}
 				</div>
 			{/key}
@@ -153,7 +185,9 @@
 				class="flex items-center gap-1.5 text-xs font-medium text-sky-600 dark:text-sky-400 mb-1.5"
 			>
 				<SparklesSolid className="size-3.5" />
-				{$i18n.t('New in soev.ai {{version}}', { version: release.version })}
+				{release.notesUrl
+					? $i18n.t('New in soev.ai {{version}}', { version: release.version })
+					: $i18n.t('New in soev.ai')}
 			</div>
 
 			{#key slide}
@@ -184,7 +218,7 @@
 				{/if}
 
 				<div class="ml-auto flex items-center gap-2">
-					{#if last}
+					{#if last && release.notesUrl}
 						<a
 							class="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 underline-offset-2 hover:underline"
 							href={release.notesUrl}
@@ -194,7 +228,7 @@
 						>
 							{$i18n.t('Read the release notes')}
 						</a>
-					{:else}
+					{:else if !last}
 						<button
 							class="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 px-2 py-1.5"
 							onclick={() => (show = false)}

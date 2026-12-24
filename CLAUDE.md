@@ -148,6 +148,14 @@ an entry with its slides, new models and release-notes URL; a new slide also nee
 `openWebui.config.whatsNewModels` (`WHATS_NEW_MODELS`, `{"1.3": [catalog ids]}`; an empty list announces
 none); without it, the release's own `models` that the user can pick are shown. Both are announced by their id.
 
+A tenant can show an update tour instead, once, when we upgrade it: `openWebui.config.whatsNewTour`
+(`WHATS_NEW_TOUR`) names an entry of `TOURS` (an id such as `2026-12`, never a release version), and users who
+saw the release still see it. Tours are reusable: every slide keeps its gate, the tenant names its new models
+under the tour's id in `whatsNewModels`, and the models it dropped in `whatsNewRetired` (`WHATS_NEW_RETIRED`,
+`{"2026-12": {"google/gemini-4-argon": "google/gemini-4-carbon", "google/gemini-3.8-flash": ""}}`: the
+replacement, or empty for removed), which the models slide shows struck through. A tour with no slide for a user
+does not open and is not marked as seen.
+
 ## Live document attachments
 
 `utils/agent_v2.py` registers every `attached-document` element of a root `tool_output`
