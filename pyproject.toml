@@ -131,7 +131,7 @@ dependencies = [
     "qrcode[pil]==8.0",
 ]
 readme = "README.md"
-requires-python = ">= 3.11, < 3.13.0a1"
+requires-python = ">= 3.11.5, < 3.13.0a1"
 dynamic = ["version"]
 classifiers = [
     "Development Status :: 4 - Beta",
