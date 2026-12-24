@@ -411,6 +411,8 @@ type Config = {
 		enable_web_search_confirmation?: boolean;
 		web_search_confirmation_content?: string;
 		whats_new_models?: Record<string, string[]>; // [Gradient] per release, from WHATS_NEW_MODELS
+		whats_new_tour?: string; // [Gradient] update tour id, from WHATS_NEW_TOUR
+		whats_new_retired?: Record<string, Record<string, string>>; // [Gradient] from WHATS_NEW_RETIRED
 		enable_google_drive_integration: boolean;
 		enable_google_drive_sync?: boolean;
 		enable_onedrive_integration: boolean;

@@ -25,7 +25,8 @@ def apply_orjson_http_json() -> None:
     if not ENABLE_ORJSON:
         return
 
-    import orjson
+    # Patched fork of orjson, which has no release without the 2026-12 advisories.
+    import meteorjson as orjson
 
     def render(self, content: Any) -> bytes:
         try:

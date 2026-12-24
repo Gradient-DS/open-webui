@@ -14,7 +14,7 @@ dependencies = [
 
     "python-socketio==5.16.2", # security: CVE-2026-48804 (binary attachment accumulation memory exhaustion) fixed in 5.16.2
     "cryptography==50.0.0", # security: CVE-2026-69248/69249 (X.509 wildcard name-constraint escape, chain-building DoS) fixed in 49.0.0; CVE-2026-69247 (PKCS7 Bleichenbacher oracle) fixed in 50.0.0
-    "orjson==3.11.9",
+    "meteorjson==3.13.0", # security: patched fork of orjson, which has no fixed release (PYSEC-2026-4403/4405/4406)
     "bcrypt==5.0.0",
     "argon2-cffi==25.1.0",
     "PyJWT[crypto]==2.15.0",
@@ -132,7 +132,7 @@ dependencies = [
     "qrcode[pil]==8.0",
 ]
 readme = "README.md"
-requires-python = ">= 3.11, < 3.13.0a1"
+requires-python = ">= 3.11.5, < 3.13.0a1"
 dynamic = ["version"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -168,7 +168,7 @@ all = [
     "qdrant-client==1.18.0",
 
     "weaviate-client==4.20.3",
-    "pymilvus==2.6.14",
+    "pymilvus==2.6.19",
     "pinecone==6.0.2",
     "oracledb==3.4.2",
     "colbert-ai==0.2.22",
@@ -215,12 +215,22 @@ exclude-newer = "14 days"
 # Exact pins for vulnerable transitive deps whose fixed release is still inside
 # the 14-day window; each has a matching exclude-newer-package exemption below.
 constraint-dependencies = [
+    "langsmith==0.16.12", # security: first release on meteorjson instead of orjson
+    "langgraph-sdk==0.4.16", # security: first release on meteorjson instead of orjson
     "oauthlib==4.0.1", # security: CVE-2026-49272 fixed in 4.0.1 (GHSA-hj66-6f7g-4r5v / GHSA-xpv3-w29h-x7cv in 4.0.0)
     "werkzeug==3.1.9", # security: GHSA-g6x2-hccm-hh4m fixed in 3.1.9
     "certifi==2026.10.19", # security: GHSA-6q48-6c7w-9gw2 (eMudhra/emSign CA key compromise, MITM on outbound TLS) fixed in 2026.10.18; 2026.10.19 is the recommended release
 ]
 
 [tool.uv.exclude-newer-package]
+# Security-fix exemption (2026-12-23): the first releases that replace orjson
+# (PYSEC-2026-4403/4405/4406, no fixed release) with its patched fork meteorjson.
+# The dates admit the pinned versions and nothing newer. Remove once the last one,
+# pymilvus 2.6.19, ages past the 14-day window on 2026-12-29.
+meteorjson = "2026-12-10T00:00:00Z"
+langsmith = "2026-12-11T00:00:00Z"
+langgraph-sdk = "2026-12-11T00:00:00Z"
+pymilvus = "2026-12-16T00:00:00Z"
 # Security-fix exemption (2026-08-04): cryptography 50.0.0 (published
 # 2026-07-31) is the only release fixing CVE-2026-69247/69248/69249 — see the
 # pin comment in [project.dependencies]. Remove this exemption once 50.0.0 ages

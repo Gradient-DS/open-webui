@@ -36,7 +36,7 @@ jobs:
   # this git tree? Only then are `source` and `lockfile-age` skipped. Any
   # difference, including another PR landing in between, runs everything.
   # Public repo: a fork PR's run executes the fork's copy of this file and
-  # could upload a record for any tree. security-ci v7's `check` trusts only
+  # could upload a record for any tree. ci-workflows' `check` trusts only
   # a record uploaded by a pull_request run from a branch of this repository.
   reuse:
     if: github.event_name == 'push'
@@ -49,7 +49,7 @@ jobs:
       hit: ${{ steps.check.outputs.hit }}
     steps:
       - id: check
-        uses: Gradient-DS/security-ci/actions/tested-tree/check@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+        uses: Gradient-DS/ci-workflows/actions/tested-tree/check@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
         with:
           workflow-key: security
 
@@ -57,7 +57,7 @@ jobs:
     needs: reuse
     # Every PR and scheduled run; a push unless its exact tree already passed.
     if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.hit != 'true' && github.event.pull_request.draft != true }}
-    uses: Gradient-DS/security-ci/.github/workflows/security-source.yml@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+    uses: Gradient-DS/ci-workflows/.github/workflows/security-source.yml@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
     secrets: inherit
     permissions:
       contents: read
@@ -75,7 +75,7 @@ jobs:
   # daily run scans the published digests (`published-<branch>`).
   image:
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
-    uses: Gradient-DS/security-ci/.github/workflows/security-image.yml@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+    uses: Gradient-DS/ci-workflows/.github/workflows/security-image.yml@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
     secrets: inherit
     permissions:
       contents: read
@@ -124,7 +124,7 @@ jobs:
   published-dev:
     name: published dev
     needs: resolve-published
-    uses: Gradient-DS/security-ci/.github/workflows/security-image.yml@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+    uses: Gradient-DS/ci-workflows/.github/workflows/security-image.yml@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
     secrets: inherit
     permissions:
       contents: read
@@ -136,7 +136,7 @@ jobs:
   published-test:
     name: published test
     needs: resolve-published
-    uses: Gradient-DS/security-ci/.github/workflows/security-image.yml@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+    uses: Gradient-DS/ci-workflows/.github/workflows/security-image.yml@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
     secrets: inherit
     permissions:
       contents: read
@@ -148,7 +148,7 @@ jobs:
   published-main:
     name: published main
     needs: resolve-published
-    uses: Gradient-DS/security-ci/.github/workflows/security-image.yml@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+    uses: Gradient-DS/ci-workflows/.github/workflows/security-image.yml@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
     secrets: inherit
     permissions:
       contents: read
@@ -236,6 +236,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: Gradient-DS/security-ci/actions/tested-tree/record@85d74c9616b9130cbb3feea7bcb9d0c683429120 # v18
+      - uses: Gradient-DS/ci-workflows/actions/tested-tree/record@6a8bc1128f49f21c0b05e35251aa1dc0d48ac8d4 # v20
         with:
           workflow-key: security

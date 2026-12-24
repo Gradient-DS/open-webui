@@ -248,84 +248,6 @@ exceptions:
     recheck: 2027-01-16
 
   # =========================================================================
-  # pip-audit — orjson
-  #
-  # Temporary, until 2026-12-28: orjson is removed or replaced before then
-  # (GRA-1020). Every release since 3.10.6 is affected and none is fixed.
-  # =========================================================================
-
-  - id: PYSEC-2026-4403
-    package: orjson
-    scanner: pip-audit
-    reason: >-
-      Not reachable in our use. orjson.loads() can return a cached key for a different key with the same
-      hash, so crafted JSON can change which field a value lands in.
-      No fixed release exists and the publisher of the research advises against
-      downgrading.
-    replacement_considered: >-
-      meteorjson, a patched fork by the researchers, is from 2026-12-09 and inside
-      the 14-day cooldown until 2026-12-23. Dropping our own pin does not remove
-      the package: langsmith, langgraph-sdk and pymilvus require it. Both are
-      picked up under GRA-1020.
-    usage_analysis: >-
-      Our own code imports orjson only with ENABLE_ORJSON on; it is off by
-      default and no tenant sets it, so request bodies and responses go through
-      the standard library. langsmith calls it when LangSmith tracing is on, which
-      no tenant configures. pymilvus is imported only when VECTOR_DB selects
-      Milvus; tenants run pgvector or Weaviate. langgraph-sdk is not imported by
-      our code. Read from the code and the deployment configuration, not tested on
-      a running pod. Do not turn on ENABLE_ORJSON or tracing while this stands.
-    approved_by: Lex Lubbers, 2026-12-14
-    recheck: 2026-12-28
-
-  - id: PYSEC-2026-4405
-    package: orjson
-    scanner: pip-audit
-    reason: >-
-      Not reachable in our use. orjson.loads() does not check whether a memoryview was released and can read
-      freed memory.
-      No fixed release exists and the publisher of the research advises against
-      downgrading.
-    replacement_considered: >-
-      meteorjson, a patched fork by the researchers, is from 2026-12-09 and inside
-      the 14-day cooldown until 2026-12-23. Dropping our own pin does not remove
-      the package: langsmith, langgraph-sdk and pymilvus require it. Both are
-      picked up under GRA-1020.
-    usage_analysis: >-
-      Our own code imports orjson only with ENABLE_ORJSON on; it is off by
-      default and no tenant sets it, so request bodies and responses go through
-      the standard library. langsmith calls it when LangSmith tracing is on, which
-      no tenant configures. pymilvus is imported only when VECTOR_DB selects
-      Milvus; tenants run pgvector or Weaviate. langgraph-sdk is not imported by
-      our code. Read from the code and the deployment configuration, not tested on
-      a running pod. Do not turn on ENABLE_ORJSON or tracing while this stands.
-    approved_by: Lex Lubbers, 2026-12-14
-    recheck: 2026-12-28
-
-  - id: PYSEC-2026-4406
-    package: orjson
-    scanner: pip-audit
-    reason: >-
-      Not reachable in our use. orjson.dumps() can write past its output buffer while closing nested arrays.
-      No fixed release exists and the publisher of the research advises against
-      downgrading.
-    replacement_considered: >-
-      meteorjson, a patched fork by the researchers, is from 2026-12-09 and inside
-      the 14-day cooldown until 2026-12-23. Dropping our own pin does not remove
-      the package: langsmith, langgraph-sdk and pymilvus require it. Both are
-      picked up under GRA-1020.
-    usage_analysis: >-
-      Our own code imports orjson only with ENABLE_ORJSON on; it is off by
-      default and no tenant sets it, so request bodies and responses go through
-      the standard library. langsmith calls it when LangSmith tracing is on, which
-      no tenant configures. pymilvus is imported only when VECTOR_DB selects
-      Milvus; tenants run pgvector or Weaviate. langgraph-sdk is not imported by
-      our code. Read from the code and the deployment configuration, not tested on
-      a running pod. Do not turn on ENABLE_ORJSON or tracing while this stands.
-    approved_by: Lex Lubbers, 2026-12-14
-    recheck: 2026-12-28
-
-  # =========================================================================
   # pip-audit — pillow (ISMS-600)
   #
   # Published 2026-12-22; no fixed release exists yet.
@@ -348,5 +270,39 @@ exceptions:
       no package calls it. Checked by searching the source tree and a local
       install of backend/requirements.txt, not by tracing a running pod.
       Upgrade as soon as a fixed Pillow release is published.
+    approved_by: Lex Lubbers, 2026-12-22
+    recheck: 2027-01-19
+
+  # =========================================================================
+  # pip-audit — transformers (ISMS-600)
+  #
+  # A fix exists (5.25.0), but it needs huggingface-hub 2.x, which in turn
+  # needs datasets 5.2, fsspec 2026.9 and pyarrow 24. Tried on 2026-12-22 and
+  # backed out: with only transformers moved, datasets and fsspec fall back to
+  # versions with their own advisories. The five-package upgrade is its own
+  # change. Our own scan does not audit requirements.txt and uv.lock, which name
+  # it, but the daily package check does (ISMS-673).
+  # =========================================================================
+  - id: CVE-2026-145808
+    package: transformers
+    scanner: pip-audit
+    reason: >-
+      Not reachable in our use. The `transformers serve` command does not
+      enforce its model pin on two of its HTTP handlers, so an unauthenticated
+      client of that server can make it load another model.
+    replacement_considered: >-
+      Fixed in 5.25.0. That release requires huggingface-hub 2.4 or later (we
+      run 1.x), and a datasets release that accepts that hub needs pyarrow 24
+      (we pin 23.0.1). Model download, embeddings, reranking and local speech
+      go through these libraries, so the upgrade gets its own pull request and
+      test round.
+    usage_analysis: >-
+      The flaw is in the HTTP server started by `transformers serve`. The image
+      starts only uvicorn with open_webui.main:app (Dockerfile CMD, start.sh);
+      nothing in the repository or the deployment starts that server. The slim
+      image, which is the one our tenants run (USE_SLIM=true in
+      docker-build-soev.yaml), does not install transformers at all;
+      requirements-slim.txt drops it. Read from the code and the build
+      workflow, not tested on a running pod.
     approved_by: Lex Lubbers, 2026-12-22
     recheck: 2027-01-19
