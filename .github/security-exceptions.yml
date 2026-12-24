@@ -272,3 +272,37 @@ exceptions:
       Upgrade as soon as a fixed Pillow release is published.
     approved_by: Lex Lubbers, 2026-12-22
     recheck: 2027-01-19
+
+  # =========================================================================
+  # pip-audit — transformers (ISMS-600)
+  #
+  # A fix exists (5.25.0), but it needs huggingface-hub 2.x, which in turn
+  # needs datasets 5.2, fsspec 2026.9 and pyarrow 24. Tried on 2026-12-22 and
+  # backed out: with only transformers moved, datasets and fsspec fall back to
+  # versions with their own advisories. The five-package upgrade is its own
+  # change. Our own scan does not audit requirements.txt and uv.lock, which name
+  # it, but the daily package check does (ISMS-673).
+  # =========================================================================
+  - id: CVE-2026-145808
+    package: transformers
+    scanner: pip-audit
+    reason: >-
+      Not reachable in our use. The `transformers serve` command does not
+      enforce its model pin on two of its HTTP handlers, so an unauthenticated
+      client of that server can make it load another model.
+    replacement_considered: >-
+      Fixed in 5.25.0. That release requires huggingface-hub 2.4 or later (we
+      run 1.x), and a datasets release that accepts that hub needs pyarrow 24
+      (we pin 23.0.1). Model download, embeddings, reranking and local speech
+      go through these libraries, so the upgrade gets its own pull request and
+      test round.
+    usage_analysis: >-
+      The flaw is in the HTTP server started by `transformers serve`. The image
+      starts only uvicorn with open_webui.main:app (Dockerfile CMD, start.sh);
+      nothing in the repository or the deployment starts that server. The slim
+      image, which is the one our tenants run (USE_SLIM=true in
+      docker-build-soev.yaml), does not install transformers at all;
+      requirements-slim.txt drops it. Read from the code and the build
+      workflow, not tested on a running pod.
+    approved_by: Lex Lubbers, 2026-12-22
+    recheck: 2027-01-19
