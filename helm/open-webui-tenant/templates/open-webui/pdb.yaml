@@ -6,6 +6,8 @@ metadata:
   labels:
     {{- include "open-webui-tenant.openWebui.labels" . | nindent 4 }}
 spec:
+  # A pod that is not ready serves nobody, so it must not block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
   {{- if .Values.openWebui.pdb.minAvailable }}
   minAvailable: {{ .Values.openWebui.pdb.minAvailable }}
   {{- end }}
