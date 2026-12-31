@@ -58,10 +58,10 @@
 		"tar": "^8.1.9",
 		"cross-spawn": "^7.1.1",
 		"engine.io-client": {
-			"ws": "^8.23.0"
+			"ws": "^8.23.4"
 		},
 		"chrome-remote-interface": {
-			"ws": "^7.5.14"
+			"ws": "^7.5.16"
 		},
 		"systeminformation": "5.33.16",
 		"@huggingface/transformers": {
